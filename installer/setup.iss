@@ -73,6 +73,12 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
+[InstallDelete]
+; 0.6.0 までの版が入れた、今は使わないファイル (上書きの更新では残るため、名指しで消す)。
+Type: files; Name: "{app}\Microsoft.Windows.SDK.NET.dll"
+Type: files; Name: "{app}\WinRT.Runtime.dll"
+Type: files; Name: "{app}\licenses\CsWinRT-LICENSE.txt"
+
 [Icons]
 ; アイコンは exe に埋め込んだもの (ApplicationIcon) を使う。
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

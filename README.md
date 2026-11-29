@@ -12,7 +12,7 @@
 - Windows 10 (1809 以降) / 11 の x64 版で動きます。
 - .NET のインストールは要りません (アプリに同梱しています)。管理者の権限も要りません。
 - インストールにも、ふだんの利用にも、インターネットへの接続は要りません。
-- インストーラーには電子署名がありません。実行すると、Windows の警告 (SmartScreen) が出ることがあります。
+- インストーラーには電子署名がありません。実行すると、Windows の警告 (SmartScreen) が出ることがあります ([Code signing policy](#code-signing-policy))。
 
 ## 主な機能
 
@@ -61,7 +61,7 @@
 
 ## ビルド
 
-.NET 10 SDK と、インストーラーを作るときは Inno Setup 7 が要ります。
+.NET 10 SDK (版は [global.json](global.json)) と、インストーラーを作るときは Inno Setup 7 が要ります。
 
 ```powershell
 dotnet build TndFinder.sln -c Release
@@ -70,6 +70,27 @@ powershell -File installer\build.ps1
 ```
 
 設定ファイルの項目は [docs/settings.md](docs/settings.md) に在ります。
+
+## Code signing policy
+
+Releases up to now are not signed. TND Finder is preparing an application to SignPath Foundation; the following applies to signed releases once the project is accepted.
+(今までの版には電子署名がありません。SignPath Foundation への申請を準備しています。下の内容は、承認されたあとの、署名付きの版についての決まりです。)
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [HIROKI TANODA (@HTanoda)](https://github.com/HTanoda)
+- Approvers: [HIROKI TANODA (@HTanoda)](https://github.com/HTanoda)
+- Signed installers are built from this repository by [GitHub Actions](.github/workflows/build.yml). Every release is approved manually before signing.
+
+## Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+- TND Finder has no telemetry, no update check and no account. It stores its settings, workspace and logs only in `%LOCALAPPDATA%\TND Finder`.
+- It accesses the network folders you open, and regularly checks whether those folders and the network drives mapped in Windows can be reached. Nothing is sent to the author.
+- The bundled .NET runtime and Windows itself may report a crash to Microsoft through Windows Error Reporting, according to your Windows settings ([Microsoft privacy statement](https://privacy.microsoft.com/privacystatement)).
+
+(TND Finder は、利用状況の送信も、更新の確認もしません。通信するのは、開いたネットワークのフォルダーと、Windows に割り当て済みのネットワーク ドライブに対してだけで、届くかどうかも定期的に確かめます。アプリが異常終了したときは、Windows の設定に応じて、Windows エラー報告が Microsoft へ送られることがあります。)
 
 ## ライセンス
 

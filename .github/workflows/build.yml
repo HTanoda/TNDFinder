@@ -1,0 +1,92 @@
+# Builds the unsigned installer from the checked-in source on a GitHub-hosted runner.
+# shortcut: no signing step yet; add signpath/github-action-submit-signing-request when SignPath Foundation accepts the project.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Test
+        shell: powershell
+        run: dotnet test TndFinder.sln -c Release
+
+      # The runner image has Inno Setup 6 only, and build.ps1 would silently fall back to it.
+      - name: Install Inno Setup 7.0.2
+        shell: powershell
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          curl.exe -fsSL --retry 3 -o $setup https://github.com/jrsoftware/issrc/releases/download/is-7_0_2/innosetup-7.0.2-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw "Download failed ($LASTEXITCODE)." }
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          if ($hash -ne '5ad54ca3def786f8f4212552e54cc6d8d61329e2d24a1cfee0571d42c2684ff1') { throw "Unexpected SHA-256: $hash" }
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup installation failed ($($p.ExitCode))." }
+          if (-not (Test-Path -LiteralPath 'C:\Program Files\Inno Setup 7\ISCC.exe')) { throw 'ISCC.exe of Inno Setup 7 was not installed.' }
+
+      - name: Build the installer
+        shell: powershell
+        run: .\installer\build.ps1
+
+      # Upgrade over the previous release, start the app, uninstall. The runner is thrown away afterwards.
+      - name: Install, start and uninstall
+        shell: powershell
+        run: |
+          $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
+          function Invoke-Setup($path) {
+            $p = Start-Process -FilePath $path -ArgumentList $silent -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$path failed ($($p.ExitCode))." }
+          }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\TND Finder'
+          $data = Join-Path $env:LOCALAPPDATA 'TND Finder'
+          $stale = 'Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll', 'licenses\CsWinRT-LICENSE.txt'
+
+          $old = Join-Path $env:RUNNER_TEMP 'TNDFinder-Setup-0.6.0.exe'
+          curl.exe -fsSL --retry 3 -o $old https://github.com/HTanoda/TNDFinder/releases/download/v0.6.0/TNDFinder-Setup-0.6.0.exe
+          if ($LASTEXITCODE -ne 0) { throw "Download failed ($LASTEXITCODE)." }
+          if ((Get-FileHash -LiteralPath $old).Hash -ne 'FDCF06E25267DEF4BF98BCC768CC83AA78C07DC414DF40C1DDE27C3FA8A0F0CC') { throw 'Unexpected SHA-256 of 0.6.0.' }
+          Invoke-Setup $old
+          foreach ($f in $stale) { if (-not (Test-Path -LiteralPath (Join-Path $app $f))) { throw "0.6.0 did not install $f; the upgrade check is void." } }
+
+          Invoke-Setup (Get-ChildItem dist\TNDFinder-Setup-*.exe).FullName
+          foreach ($f in $stale) { if (Test-Path -LiteralPath (Join-Path $app $f)) { throw "The upgrade left $f behind." } }
+
+          $p = Start-Process -FilePath (Join-Path $app 'TndFinder.exe') -PassThru
+          Start-Sleep -Seconds 30
+          if ($p.HasExited) { throw "TND Finder exited ($($p.ExitCode))." }
+          $p.Refresh()
+          "Window: '$($p.MainWindowTitle)', responding: $($p.Responding)"
+          if ($p.MainWindowHandle -eq 0 -or -not $p.Responding) { throw 'TND Finder has no responding main window.' }
+          $null = $p.CloseMainWindow()
+          if (-not $p.WaitForExit(30000)) { throw 'TND Finder did not close.' }
+          $log = Get-ChildItem -LiteralPath $data -Recurse -Filter 'app-*.log' | Get-Content -Encoding UTF8
+          $log
+          if (-not $log) { throw 'No log was written.' }
+          if ($log -match '\[(ERROR|FATAL)\]') { throw 'The log has errors.' }
+
+          Invoke-Setup (Join-Path $app 'unins000.exe')
+          if (Test-Path -LiteralPath (Join-Path $app 'TndFinder.exe')) { throw 'The uninstaller left TndFinder.exe behind.' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TNDFinder-unsigned
+          path: dist/TNDFinder-Setup-*.exe
+          if-no-files-found: error

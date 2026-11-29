@@ -11,5 +11,10 @@ TND Finder のインストーラーには、次のライブラリが入ってい
 | [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw) | 2.1.13 | Apache-2.0 | `SQLitePCLRaw-LICENSE.txt` |
 | [SQLite](https://www.sqlite.org/copyright.html) (`e_sqlite3.dll`) | - | パブリックドメイン | - |
 | [Vanara](https://github.com/dahall/Vanara) | 5.0.8 | MIT | `Vanara-LICENSE.txt` |
-| [C#/WinRT](https://github.com/microsoft/CsWinRT) (`WinRT.Runtime.dll`) | - | MIT | `CsWinRT-LICENSE.txt` |
-| Microsoft Windows SDK for .NET (`Microsoft.Windows.SDK.NET.dll`) | 10.0.19041.57 | [Windows SDK のライセンス](https://aka.ms/WinSDKLicenseURL) | - |
+
+.NET の Windows 向けの配布物のうち、次のファイルは MIT ではありません ([.NET の説明](https://github.com/dotnet/core/blob/main/license-information-windows.md))。
+
+| ファイル | ライセンス |
+| --- | --- |
+| `coreclr.dll`、`Microsoft.DiaSymReader.Native.amd64.dll`、`PresentationNative_cor3.dll`、`vcruntime140_cor3.dll`、`wpfgfx_cor3.dll` | [.NET Library License](https://dotnet.microsoft.com/dotnet_library_license.htm) |
+| `D3DCompiler_47_cor3.dll` | [Windows SDK のライセンス](https://learn.microsoft.com/legal/windows-sdk/license) |
