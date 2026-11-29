@@ -69,14 +69,19 @@ jobs:
           Invoke-Setup (Get-ChildItem dist\TNDFinder-Setup-*.exe).FullName
           foreach ($f in $stale) { if (Test-Path -LiteralPath (Join-Path $app $f)) { throw "The upgrade left $f behind." } }
 
-          $p = Start-Process -FilePath (Join-Path $app 'TndFinder.exe') -PassThru
+          # With a folder to open, the first start does not show the modal welcome wizard, which would block closing.
+          $p = Start-Process -FilePath (Join-Path $app 'TndFinder.exe') -ArgumentList 'C:\Windows' -PassThru
+          $null = $p.Handle # keeps ExitCode readable
           Start-Sleep -Seconds 30
+          $log = Get-ChildItem -LiteralPath $data -Recurse -Filter 'app-*.log' | Get-Content -Encoding UTF8
+          $log
           if ($p.HasExited) { throw "TND Finder exited ($($p.ExitCode))." }
           $p.Refresh()
           "Window: '$($p.MainWindowTitle)', responding: $($p.Responding)"
           if ($p.MainWindowHandle -eq 0 -or -not $p.Responding) { throw 'TND Finder has no responding main window.' }
           $null = $p.CloseMainWindow()
           if (-not $p.WaitForExit(30000)) { throw 'TND Finder did not close.' }
+          if ($p.ExitCode -ne 0) { throw "TND Finder exited with $($p.ExitCode)." }
           $log = Get-ChildItem -LiteralPath $data -Recurse -Filter 'app-*.log' | Get-Content -Encoding UTF8
           $log
           if (-not $log) { throw 'No log was written.' }
