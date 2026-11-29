@@ -1,0 +1,51 @@
+<Window x:Class="TndFinder.App.Views.RestorePointsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="復元ポイントから戻す"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="440"
+        Height="420"
+        MinWidth="360"
+        MinHeight="300"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        ResizeMode="CanResizeWithGrip"
+        Background="{DynamicResource Tnd.Base}">
+    <!-- DataContext is the RestorePointsViewModel. Newest first; the list is read on a worker (Task 22). -->
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Margin="0,0,0,8" Text="戻す時点を選んでください。" />
+
+        <ListBox x:Name="PointsList"
+                 Grid.Row="1"
+                 ItemsSource="{Binding Items}"
+                 SelectedItem="{Binding Selected}"
+                 DisplayMemberPath="Text"
+                 AutomationProperties.Name="復元ポイント"
+                 MouseDoubleClick="OnListDoubleClick" />
+
+        <TextBlock Grid.Row="2"
+                   Margin="0,12,0,12"
+                   Text="{Binding Message}"
+                   TextWrapping="Wrap" />
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="RestoreButton"
+                    Content="この時点に戻す"
+                    MinWidth="120"
+                    Margin="0,0,8,0"
+                    IsDefault="True"
+                    Command="{Binding RestoreCommand}" />
+            <Button x:Name="CancelButton"
+                    Content="キャンセル"
+                    MinWidth="96"
+                    IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>

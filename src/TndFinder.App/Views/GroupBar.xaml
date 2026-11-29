@@ -1,0 +1,215 @@
+<UserControl x:Class="TndFinder.App.Views.GroupBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             xmlns:views="clr-namespace:TndFinder.App.Views"
+             xmlns:theme="clr-namespace:TndFinder.Core.Theme;assembly=TndFinder.Core"
+             xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!--
+        Group tab (ui-refresh Task 3, design 5.1): 32 high, 16 side padding, top corners 8, square bottom, aligned to the bottom of the title bar.
+        Inactive: no fill, Text2. Active: Surface, Text1, SemiBold, joining the toolbar row below it (same colour, no gap, no line). Hover: Hover
+        (translucent, so it shows on the Chrome title bar as well as on Surface). Pressed tone on mouse down. No transitions. The short lines
+        between inactive group tabs are drawn by the TabRowPanel in the 2 px right margin. MinWidth 72 is the narrowest a long name is trimmed to.
+        -->
+        <Style x:Key="GroupTabStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="MinWidth" Value="72" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+            <Setter Property="Cursor" Value="Arrow" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Bg"
+                                    SnapsToDevicePixels="True"
+                                    CornerRadius="8,8,0,0"
+                                    Background="Transparent"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="ColorMark"
+                                    Height="3"
+                                    Margin="10,0"
+                                    VerticalAlignment="Top"
+                                    CornerRadius="0,0,2,2"
+                                    Background="{Binding Color}" />
+                            <!-- High contrast only (fix round 1): the active group keeps an underline in the system highlight colour
+                                 (Tnd.ActiveGroupMarkBrush; transparent in normal light and dark, where the tab joins the toolbar row). -->
+                            <!-- Height: 2 DIP rounded to whole device pixels (Tnd.GroupMarkHeight, set by GroupBar for the current DPI). -->
+                            <Border x:Name="HighContrastMark"
+                                    SnapsToDevicePixels="True"
+                                    Height="{DynamicResource Tnd.GroupMarkHeight}"
+                                    Margin="12,0"
+                                    VerticalAlignment="Bottom"
+                                    Background="Transparent" />
+                            <!-- Dragging (0.2.3 Task 13, design 5.3): the dragged group tab keeps its place and width and shows only this thin frame.
+                                 Always present and transparent, so showing it changes a brush only (nothing is measured again). -->
+                            <Border x:Name="DragFrame"
+                                    SnapsToDevicePixels="True"
+                                    CornerRadius="8,8,0,0"
+                                    BorderThickness="1"
+                                    BorderBrush="Transparent"
+                                    IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.Surface}" />
+                                <Setter TargetName="HighContrastMark" Property="Background" Value="{DynamicResource Tnd.ActiveGroupMarkBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <!-- While a group tab is dragged (0.2.3 Task 13, design 5.3): the other group tabs' name and colour mark are dimmed to
+                                 DragDimOpacity (opacity only, no layout). MainViewModel.GroupDragDim is never set in high contrast. -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding DataContext.GroupDragDim, RelativeSource={RelativeSource AncestorType=views:GroupBar}}" Value="True" />
+                                    <Condition Binding="{Binding IsDragSource}" Value="False" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Content" Property="Opacity" Value="{x:Static theme:DesignTokens.DragDimOpacity}" />
+                                <Setter TargetName="ColorMark" Property="Opacity" Value="{x:Static theme:DesignTokens.DragDimOpacity}" />
+                            </MultiDataTrigger>
+                            <!-- Last: the dragged group tab shows only the thin Stroke frame (its copy follows the pointer in the window's lift layer).
+                                 The content and marks are made transparent, not hidden or collapsed, so the width stays. -->
+                            <DataTrigger Binding="{Binding IsDragSource}" Value="True">
+                                <Setter TargetName="Content" Property="Opacity" Value="0" />
+                                <Setter TargetName="ColorMark" Property="Opacity" Value="0" />
+                                <Setter TargetName="HighContrastMark" Property="Opacity" Value="0" />
+                                <Setter TargetName="Bg" Property="Background" Value="Transparent" />
+                                <Setter TargetName="DragFrame" Property="BorderBrush" Value="{DynamicResource Tnd.Stroke}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="AddGroupStyle" TargetType="Button" BasedOn="{StaticResource GroupTabStyle}">
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="ToolTip" Value="親タブを追加" />
+        </Style>
+    </UserControl.Resources>
+
+    <!--
+    In the custom title bar the bar is transparent over the Chrome title bar, so the free space to the right is the window caption (drag). Only the
+    group tabs and "+" opt in as client (IsHitTestVisibleInChrome). GroupBarLayout keeps at least 96 free to the right of "+"; when the tabs do not
+    fit, the TabRowPanel (SingleRow) trims the long names down to 72 and then scrolls sideways with the wheel (OnPreviewMouseWheel, like the
+    favorites bar), keeping the active group tab in view.
+    -->
+    <Grid>
+    <controls:GroupBarLayout x:Name="BarLayout" Height="32" MinTrailingSpace="96">
+        <ItemsControl x:Name="GroupsHost"
+                      ItemsSource="{Binding Groups}"
+                      Focusable="False"
+                      ClipToBounds="True"
+                      shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                      PreviewMouseWheel="OnPreviewMouseWheel">
+            <!-- One row (SingleRow). Lines: 2 px margin, 5 px in from top and bottom. -->
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <controls:TabRowPanel Orientation="Horizontal"
+                                          SingleRow="True"
+                                          ItemGap="2"
+                                          SeparatorInset="0,5,0,5"
+                                          SeparatorBrush="{DynamicResource Tnd.Stroke}"
+                                          ActiveItem="{Binding ActiveGroup}" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:GroupViewModel}">
+                        <Button Style="{StaticResource GroupTabStyle}"
+                                Command="{Binding ActivateCommand}"
+                                MouseDoubleClick="OnGroupDoubleClick">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="名前の変更(_R)" Command="{Binding BeginRenameCommand}" />
+                                    <!-- 12 kinds (LayoutChoices) and, at the end, the hidden-pane rows of BuildHiddenPaneRows (0.2.3 J08), copied by the converter -->
+                                    <MenuItem Header="分割(_S)">
+                                        <MenuItem.ItemsSource>
+                                            <Binding Path="SplitMenuItems">
+                                                <Binding.Converter>
+                                                    <controls:SplitMenuItemsConverter />
+                                                </Binding.Converter>
+                                            </Binding>
+                                        </MenuItem.ItemsSource>
+                                        <MenuItem.ItemContainerStyleSelector>
+                                            <controls:LayoutChoiceStyleSelector>
+                                                <controls:LayoutChoiceStyleSelector.ChoiceStyle>
+                                                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                                        <Setter Property="Header" Value="{Binding Label}" />
+                                                        <Setter Property="IsCheckable" Value="False" />
+                                                        <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                                                        <Setter Property="Command" Value="{Binding Command}" />
+                                                    </Style>
+                                                </controls:LayoutChoiceStyleSelector.ChoiceStyle>
+                                            </controls:LayoutChoiceStyleSelector>
+                                        </MenuItem.ItemContainerStyleSelector>
+                                    </MenuItem>
+                                    <Separator />
+                                    <MenuItem Header="削除(_D)" Command="{Binding RemoveCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <Grid>
+                                <TextBlock Text="{Binding Name}"
+                                           MaxWidth="200"
+                                           controls:TrimTip.Enabled="True"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                    <Setter Property="Visibility" Value="Hidden" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <!-- AllowDrop must stay False: the shell drop host (Task 14) needs every WPF element to be AllowDrop=false, and TextBoxBase defaults to true. -->
+                                <TextBox x:Name="RenameBox"
+                                         AllowDrop="False"
+                                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                         Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}"
+                                         MinWidth="120"
+                                         VerticalAlignment="Center"
+                                         IsVisibleChanged="OnRenameBoxVisibleChanged"
+                                         PreviewKeyDown="OnRenameBoxKeyDown"
+                                         LostKeyboardFocus="OnRenameBoxLostFocus" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button x:Name="AddGroupButton"
+                Style="{StaticResource AddGroupStyle}"
+                Command="{Binding AddGroupCommand}"
+                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                Content="+" />
+    </controls:GroupBarLayout>
+        <!-- Drop line while a group tab is dragged (0.2.3 Task 13): the same 2 px Accent line as the child tabs, in a canvas that never takes the mouse.
+             GroupBar places it in its own coordinates, inside the visible part of the group row. -->
+        <Canvas x:Name="DropLayer" IsHitTestVisible="False">
+            <Rectangle x:Name="DropLine"
+                       Width="2"
+                       Visibility="Collapsed"
+                       IsHitTestVisible="False"
+                       Fill="{DynamicResource Tnd.Accent}" />
+        </Canvas>
+    </Grid>
+</UserControl>

@@ -1,0 +1,89 @@
+<UserControl x:Class="TndFinder.App.Views.DriveBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             xmlns:views="clr-namespace:TndFinder.App.Views"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             Focusable="False">
+    <!--
+    DataContext is the DriveBarViewModel. One button per drive letter (design 5.2): 28 high, 9 side padding, corner radius 6, 1 px Stroke border,
+    stock drive icon + letter + (network drives only, once checked) a 6 px connection dot. UNC roots that are not assigned to a drive letter follow at the end:
+    share name (max width 120, trailing ellipsis) + dot, no icon. Left click navigates the active tab, middle click opens a background tab (code-behind).
+    -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="BarStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <ItemsControl x:Name="ItemsHost" ItemsSource="{Binding Items}" Focusable="False" VerticalAlignment="Center">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type vm:DriveButtonViewModel}">
+                <Button x:Name="DriveButton"
+                        Style="{StaticResource Tnd.DriveButtonStyle}"
+                        Height="28"
+                        Margin="0,0,6,0"
+                        ToolTip="{Binding ToolTipText}"
+                        AutomationProperties.Name="{Binding Label}"
+                        Click="OnDriveClick">
+                    <StackPanel Orientation="Horizontal">
+                        <Image x:Name="DriveIcon"
+                               Source="{Binding Icon}"
+                               Width="16"
+                               Height="16"
+                               VerticalAlignment="Center" />
+                        <TextBlock x:Name="DriveLetter"
+                                   Text="{Binding Label}"
+                                   FontSize="12"
+                                   Margin="6,0,0,0"
+                                   MaxWidth="120"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <views:ConnectionDot x:Name="Dot"
+                                             Kind="{Binding DotKind}"
+                                             Visibility="Collapsed"
+                                             Margin="6,0,0,0"
+                                             VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsUncRoot}" Value="True">
+                        <Setter TargetName="DriveIcon" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="DriveLetter" Property="Margin" Value="0" />
+                    </DataTrigger>
+                    <!-- Network buttons always lay out the dot's space (hidden, not collapsed, while unchecked) so nothing shifts when the state becomes known. -->
+                    <DataTrigger Binding="{Binding IsNetwork}" Value="True">
+                        <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsDisconnected}" Value="True">
+                        <Setter TargetName="DriveIcon" Property="Opacity" Value="0.45" />
+                        <Setter TargetName="DriveLetter" Property="Foreground" Value="{DynamicResource Tnd.Text3}" />
+                    </DataTrigger>
+                    <!-- A disconnected letter is Text2 while the button is hovered (the user's answer of 2026-11-14, as for hovered rows).
+                         ListRow.ShowHover on the button is the harness's stand-in for the mouse. -->
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsDisconnected}" Value="True" />
+                            <Condition Binding="{Binding IsMouseOver, ElementName=DriveButton}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="DriveLetter" Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                    </MultiDataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsDisconnected}" Value="True" />
+                            <Condition Binding="{Binding (controls:ListRow.ShowHover), ElementName=DriveButton}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="DriveLetter" Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                    </MultiDataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

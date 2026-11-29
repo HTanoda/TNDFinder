@@ -1,0 +1,35 @@
+<UserControl x:Class="TndFinder.App.Views.ConnectionDot"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:net="clr-namespace:TndFinder.Core.Network;assembly=TndFinder.Core"
+             Focusable="False"
+             IsHitTestVisible="False"
+             UseLayoutRounding="False"
+             Width="6"
+             Height="6">
+    <!--
+    Connection dot (design 5.2): diameter 6. Ok = filled Tnd.Ok, Caution = filled (the Fluent caution colour, unchanged), Outline = Text3 outline only
+    (disconnected). None = nothing is drawn. Filled versus outline stays distinguishable in high contrast, where the colours are system colours.
+    -->
+    <Ellipse x:Name="Shape" Width="6" Height="6" StrokeThickness="1">
+        <Ellipse.Style>
+            <Style TargetType="Ellipse">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static net:DotKind.Ok}">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Setter Property="Fill" Value="{DynamicResource Tnd.Ok}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static net:DotKind.Caution}">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Setter Property="Fill" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static net:DotKind.Outline}">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Setter Property="Stroke" Value="{DynamicResource Tnd.Text3}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Ellipse.Style>
+    </Ellipse>
+</UserControl>

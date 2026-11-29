@@ -1,0 +1,369 @@
+<UserControl x:Class="TndFinder.App.Controls.TabStrip"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             xmlns:listing="clr-namespace:TndFinder.Core.Listing;assembly=TndFinder.Core"
+             xmlns:theme="clr-namespace:TndFinder.Core.Theme;assembly=TndFinder.Core"
+             Focusable="False"
+             PreviewMouseWheel="OnPreviewMouseWheel"
+             PreviewMouseLeftButtonDown="OnPreviewLeftDown"
+             PreviewMouseMove="OnPreviewMouseMove"
+             PreviewMouseLeftButtonUp="OnPreviewLeftUp"
+             LostMouseCapture="OnLostMouseCapture"
+             ContextMenuOpening="OnContextMenuOpening">
+    <!-- DataContext is the PaneViewModel. Tabs wrap over several rows (Tablacus style). No transitions: press and active states switch immediately.
+         The only movement is the dragged tab's copy settling after release (DragLiftLayer, 0.2.3 Task 11), and only with Windows animation effects on. -->
+    <!-- Empty placeholder: makes sure ContextMenuOpening is raised; the handler builds the real tab menu and never shows this one. -->
+    <UserControl.ContextMenu>
+        <ContextMenu />
+    </UserControl.ContextMenu>
+    <UserControl.Resources>
+
+        <!-- Close button: 16 px, glyph only, subtle fill on hover. -->
+        <Style x:Key="TabCloseButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+            <Setter Property="ToolTip" Value="閉じる" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="3" Background="Transparent">
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="8"
+                                       Text="&#xE711;"
+                                       Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+        The "more" button at the end of the last row when the strip keeps to tabs.maxRows rows (ui-refresh Task 13, design 8): 26 high with the
+        tab's top and bottom margins (so a row stays 28; the gap to the last tab is the panel's ItemGap, like between tabs, and no separator is drawn
+        before it), radius 6, a 1 px Stroke border, text 12 in Text1, then a small chevron.
+        Hover = Hover. TabRowPanel sets the text ("N more" in Japanese) and places it; TabStrip creates it from this style and handles the click.
+        -->
+        <Style x:Key="TabMoreButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+            <Setter Property="ToolTip" Value="すべてのタブ" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg"
+                                SnapsToDevicePixels="True"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="6"
+                                BorderThickness="1"
+                                BorderBrush="{DynamicResource Tnd.Stroke}"
+                                Background="Transparent">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentPresenter VerticalAlignment="Center" />
+                                <TextBlock Margin="6,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="8"
+                                           Text="&#xE70D;" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+        One tab (ui-refresh Task 5, design 5.6; gap and separator from the 2026-11-13 UI spec, Task U-B): a pill 26 high, 8 side padding,
+        all four corners 6, rows 2 apart (top and bottom margin 1), text 12, title at most 200 wide with an ellipsis. No side margin: the
+        TabRowPanel puts its ItemGap between tabs of a row (9 with tabs.separators on, with a 1 x 14 line in the middle; 2 with it off) and
+        the drop line uses the same ItemGap (TabStrip.ShowDropLine).
+        States (the table in design 5.6): normal = no fill, Text2; hover = Hover, Text1, close button; selected in the active pane =
+        AccentTint, Text1 SemiBold, a 1 px AccentRing ring inside, close button; selected in an inactive pane = Subtle, Text1 SemiBold,
+        close button. The selected look comes from TabStrip.SelectedTabBackground / SelectedTabBorder (set for the pane's state, bound
+        only by the selected tab). The 1 px border is always there (transparent unless selected) so no state moves the content.
+        Marks, left of the title, in this order: pin (12, filled, Pin) / lock (12, Lock fill with a LockLine outline) / icon / title /
+        end slot. Icons: only the informative ones (drive root, special location, search) unless Tabs.ShowIcons (TabViewModel.ShowIcon).
+        End slot (Task 20d fix round 2): a tab that is not locked keeps a fixed 20 px slot after its title. The close button shows in it on
+        the selected tab and on hover; otherwise the slot shows the loading / stale dot (or nothing). A locked tab keeps a 10 px slot for
+        the dot only (no close button). The title is sized by a hidden SemiBold copy (TitleSizer), so neither selection, hover nor a list
+        starting to load changes a tab's width or reflows the wrapped rows, and no title character is ever under the button.
+        Disconnected: Text3 title (Text2 while hovered) and a half-transparent icon (the selected tab stays Text1, as before). Not found: struck
+        through. No line on top of the selected tab any more (design 10). The separator lines between tabs are drawn by the TabRowPanel,
+        not by the tab.
+        -->
+        <DataTemplate x:Key="TabTemplate" DataType="{x:Type vm:TabViewModel}">
+            <Border x:Name="TabRoot"
+                    SnapsToDevicePixels="True"
+                    Height="26"
+                    Margin="0,1"
+                    Padding="7,0"
+                    CornerRadius="6"
+                    BorderThickness="1"
+                    BorderBrush="Transparent"
+                    Background="Transparent"
+                    ToolTip="{Binding ToolTipText}">
+                <StackPanel x:Name="Content" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- PinnedFill (U+E842). -->
+                        <TextBlock x:Name="PinGlyph"
+                                   Margin="0,0,4,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="12"
+                                   Text="&#xE842;"
+                                   Visibility="Collapsed"
+                                   Foreground="{DynamicResource Tnd.Pin}" />
+                        <!-- Lock: drawn (the icon font has no filled lock) in a 12 x 12 box: shackle and outline LockLine, body filled Lock. -->
+                        <Grid x:Name="LockGlyph"
+                              Width="12"
+                              Height="12"
+                              Margin="0,0,4,0"
+                              VerticalAlignment="Center"
+                              Visibility="Collapsed"
+                              Background="Transparent"
+                              ToolTip="ロック中">
+                            <Path Data="M3.75,6 V4.25 A2.25,2.25 0 0 1 8.25,4.25 V6"
+                                  StrokeThickness="1.25"
+                                  Stroke="{DynamicResource Tnd.LockLine}" />
+                            <Border Width="9"
+                                    Height="6.5"
+                                    Margin="1.5,5,0,0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    CornerRadius="1.5"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource Tnd.LockLine}"
+                                    Background="{DynamicResource Tnd.Lock}" />
+                        </Grid>
+                        <Image x:Name="Icon"
+                               Width="16"
+                               Height="16"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Center"
+                               Visibility="Collapsed"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="{Binding Icon}" />
+                        <Grid VerticalAlignment="Center">
+                            <!-- Width of the title in SemiBold (the selected look), so selecting a tab does not change its width. -->
+                            <TextBlock x:Name="TitleSizer"
+                                       MaxWidth="200"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Text="{Binding Title}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="Hidden" />
+                            <TextBlock x:Name="TitleText"
+                                       MaxWidth="200"
+                                       HorizontalAlignment="Left"
+                                       FontSize="12"
+                                       Text="{Binding Title}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource Tnd.Text2}" />
+                        </Grid>
+                        <!-- Fixed slot: the close button or the status dot, never both; the width never changes. -->
+                        <Grid x:Name="CloseSlot" Width="20" Margin="0,0,-4,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="StatusDot"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontSize="6"
+                                       Text="&#x25CF;"
+                                       Visibility="Collapsed"
+                                       Foreground="{DynamicResource Tnd.Accent}" />
+                            <Button x:Name="CloseButton"
+                                    Style="{StaticResource TabCloseButtonStyle}"
+                                    Margin="0"
+                                    HorizontalAlignment="Center"
+                                    Visibility="Collapsed"
+                                    Click="OnCloseButtonClick" />
+                        </Grid>
+                    </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding ShowIcon}" Value="True">
+                    <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <!-- A special location whose real icon is not (yet) resolved shows no icon rather than the generic folder. -->
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                    <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.NotFound}">
+                    <Setter TargetName="TitleText" Property="TextDecorations" Value="Strikethrough" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Stale}">
+                    <Setter TargetName="StatusDot" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Loading}">
+                    <Setter TargetName="StatusDot" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+
+                <!-- After the status triggers: where the close button shows, it takes the slot from the dot. -->
+                <Trigger SourceName="TabRoot" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="TabRoot" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                    <Setter TargetName="CloseButton" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="StatusDot" Property="Visibility" Value="Collapsed" />
+                </Trigger>
+                <!-- After hover, before the selected look (which stays Text1): a disconnected tab is Text3, Text2 while hovered (the user's answer of
+                     2026-11-14, as for hovered rows). ListRow.ShowHover on TabRoot is the harness's stand-in for the mouse. -->
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Disconnected}">
+                    <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource Tnd.Text3}" />
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.5" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Disconnected}" />
+                        <Condition Binding="{Binding IsMouseOver, ElementName=TabRoot}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Disconnected}" />
+                        <Condition Binding="{Binding (controls:ListRow.ShowHover), ElementName=TabRoot}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                    <Setter TargetName="TabRoot" Property="Background" Value="{Binding SelectedTabBackground, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}" />
+                    <Setter TargetName="TabRoot" Property="BorderBrush" Value="{Binding SelectedTabBorder, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}" />
+                    <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                    <Setter TargetName="TitleText" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="CloseButton" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="StatusDot" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <Trigger SourceName="TabRoot" Property="controls:TabStrip.IsPressed" Value="True">
+                    <Setter TargetName="TabRoot" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                </Trigger>
+
+                <!-- Locked: no close button; a 10 px slot keeps room for the dot (shown whenever the list is loading or stale). -->
+                <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                    <Setter TargetName="LockGlyph" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="CloseSlot" Property="Width" Value="10" />
+                    <Setter TargetName="CloseSlot" Property="Margin" Value="2,0,-4,0" />
+                    <Setter TargetName="CloseButton" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsLocked}" Value="True" />
+                        <Condition Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Loading}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="StatusDot" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsLocked}" Value="True" />
+                        <Condition Binding="{Binding Status}" Value="{x:Static listing:ListingStatus.Stale}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="StatusDot" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <!-- Pinned: only the mark before the title; width, title, icon and end slot follow the rules above. -->
+                <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                    <Setter TargetName="PinGlyph" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <!-- Dragging (0.2.3 Task 11, design 5.3): while a tab of this pane's group is dragged, the other tabs' content (title and marks) is
+                     dimmed to DragDimOpacity (opacity only, no layout). PaneViewModel.TabDragDim is never set in high contrast. -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.TabDragDim, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}" Value="True" />
+                        <Condition Binding="{Binding IsDragSource}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Content" Property="Opacity" Value="{x:Static theme:DesignTokens.DragDimOpacity}" />
+                </MultiDataTrigger>
+                <!-- Last: the dragged tab keeps its width but shows only a thin Stroke frame (its copy follows the pointer in the window's lift layer).
+                     The content is made transparent, not hidden or collapsed, so nothing is measured again. -->
+                <DataTrigger Binding="{Binding IsDragSource}" Value="True">
+                    <Setter TargetName="Content" Property="Opacity" Value="0" />
+                    <Setter TargetName="TabRoot" Property="Background" Value="Transparent" />
+                    <Setter TargetName="TabRoot" Property="BorderBrush" Value="{DynamicResource Tnd.Stroke}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <!--
+    The strip is the top row inside the pane's card (PaneView, ui-refresh Task 5); the transparent background lets the card's Surface
+    show. Transparent (not null) keeps the empty area hit-testable.
+    Spacing (design 5.6): 6 above the first row, 8 left and right, 4 below the last row. Each row is 28 (a tab's 1 + 26 + 1 margins, so
+    rows are 2 apart), which is why the padding is 5 / 3 on top and bottom. Tabs have no side margin (the gap is between tabs only), so
+    the padding is 8 on both sides whatever tabs.separators is.
+    Rows with tabs.maxRows = 0 (no limit): at most 5 are shown (MaxHeight = 5 + 5 x 28 + 3 + 1 spare = 149); from the 6th row on, a vertical
+    scroll bar shows that rows are hidden (feedback-1 Task 7). The spare pixel only shows the transparent top margin of the 6th row. The Fluent
+    bar (12 wide) overlays the right edge rather than taking its own column: measured in the harness (pane-tabs-scrolled-padding), it covers
+    the last 4 of the content and the rest of the right padding of 8, so the rows do not get narrower when it shows (no flicker either way).
+    A press on the bar or on the top / bottom padding is not a tab (TabStrip.HitTabAt uses coordinates only inside Surface).
+    With tabs.maxRows 1 to 10 (ui-refresh Task 13): TabRowPanel keeps to that many rows and puts the rest behind the "more" button; TabStrip
+    then lifts MaxHeight and disables the vertical bar (ApplyTabSettings).
+    -->
+    <Grid Background="Transparent">
+        <ScrollViewer x:Name="Scroller"
+                      MaxHeight="149"
+                      Padding="8,5,8,3"
+                      Focusable="False"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="Surface" Background="Transparent">
+                <!-- PlainPeerItemsControl: an ItemsControl that UI Automation sees as a plain element (no per-item peers; see the class). -->
+                <controls:PlainPeerItemsControl x:Name="TabsHost"
+                                                Focusable="False"
+                                                ItemsSource="{Binding Tabs}"
+                                                ItemTemplate="{StaticResource TabTemplate}">
+                    <!--
+                    Separators (UI spec, Task U-B): TabStrip sets TabGap (9 or 2) and TabSeparatorBrush (Tnd.TabSeparator, or null with
+                    tabs.separators off) in ApplyTabSettings. The line is 14 high in the middle of the 26 high tab: 7 in from the 28 high slot.
+                    HoverItem is set by TabStrip.TrackTabHover (not while dragging or while the list of all tabs is open).
+                    -->
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <controls:TabRowPanel Orientation="Horizontal"
+                                                  ItemGap="{Binding TabGap, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}"
+                                                  SeparatorInset="0,7,0,7"
+                                                  SeparatorBrush="{Binding TabSeparatorBrush, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}"
+                                                  ActiveItem="{Binding ActiveTab}"
+                                                  MaxRows="{Binding MaxRows, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}"
+                                                  MoreButton="{Binding MoreButton, RelativeSource={RelativeSource AncestorType=controls:TabStrip}}" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </controls:PlainPeerItemsControl>
+                <Canvas x:Name="DropLayer" IsHitTestVisible="False">
+                    <Rectangle x:Name="DropIndicator"
+                               Width="2"
+                               Visibility="Collapsed"
+                               Fill="{DynamicResource Tnd.Accent}" />
+                </Canvas>
+            </Grid>
+        </ScrollViewer>
+        <!--
+        The list of all the tabs (TabOverflowList). Only its XAML home: TabStrip takes it out of this holder in the constructor and shows it in
+        the window's overlay layer (OverlayHost, feedback-3 H10), under the "more" button and right-aligned to it, from PaneViewModel.TabList.IsOpen.
+        The overlay closes it on a press outside, Esc, a title bar press, deactivation and resize, like the Popup with StaysOpen False before.
+        -->
+        <Decorator x:Name="ListHolder" Visibility="Collapsed">
+            <controls:TabOverflowList x:Name="OverflowList" Width="320" />
+        </Decorator>
+    </Grid>
+</UserControl>

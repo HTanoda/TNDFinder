@@ -1,0 +1,165 @@
+<UserControl x:Class="TndFinder.App.Controls.FilterField"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False"
+             Height="36">
+    <!-- ui-refresh Task 6 (design 5.7): the filter box of the address row. DataContext = FileListViewModel of the pane's active tab (PaneView binds it
+         to ActiveTab.List, next to the breadcrumb bar that binds to ActiveTab.Breadcrumb). Height 28 inside a 36 px row, corner radius 6, Tnd.Subtle;
+         width 230, or 150 with the short placeholder when PaneView says the row is narrow (IsNarrow). On the left a funnel mark, on the right
+         "Ctrl+E" while the box is empty and a clear button while it has text. Space separated words, * and ? wildcards (the list applies them). -->
+    <UserControl.Resources>
+        <!-- A bare text box: only the content host. The theme's template adds its own fill, border and accent underline, which would sit inside the Subtle field. -->
+        <Style x:Key="FieldTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource Tnd.Text1}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <!-- The transparent border is painted, so the whole box (top to bottom of the field, not just the text line) is hit. -->
+                        <Border Background="Transparent">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ClearButtonStyle" TargetType="Button">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="4" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.FieldHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- The accent border while the keyboard is in the box (the bare template has no focus mark of its own). -->
+    <Border x:Name="Frame"
+            Width="230"
+            Height="28"
+            VerticalAlignment="Center"
+            Margin="0,0,8,0"
+            CornerRadius="6"
+            BorderThickness="1"
+            Background="{DynamicResource Tnd.Subtle}"
+            MouseLeftButtonDown="OnFrameMouseDown">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="{DynamicResource Tnd.FieldBorder}" />
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Accent}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Margin="8,0,6,0"
+                       VerticalAlignment="Center"
+                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                       FontSize="12"
+                       IsHitTestVisible="False"
+                       Text="&#xE71C;"
+                       Foreground="{DynamicResource Tnd.Text3}" />
+
+            <Grid Grid.Column="1">
+                <TextBox x:Name="FilterBox"
+                         Style="{StaticResource FieldTextBoxStyle}"
+                         Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
+                         PreviewKeyDown="OnFilterKeyDown" />
+                <!-- The placeholder has the size and family of the text typed into the box. It and the "Ctrl+E" hint are Text2 (the user's rule of
+                     2026-11-14: Text3 fell below 4.5:1 on the Subtle field in the dark colour themes); the funnel mark stays Text3 (an icon, 3:1). -->
+                <TextBlock x:Name="Placeholder"
+                           VerticalAlignment="Center"
+                           FontSize="{Binding FontSize, ElementName=FilterBox}"
+                           FontFamily="{Binding FontFamily, ElementName=FilterBox}"
+                           IsHitTestVisible="False"
+                           TextTrimming="CharacterEllipsis"
+                           Text="絞り込み  例: 見積 *.xlsx"
+                           Foreground="{DynamicResource Tnd.Text2}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+
+            <!-- Empty: the shortcut. With text: the clear button (keeps the keyboard in the box). -->
+            <TextBlock x:Name="ShortcutHint"
+                       Grid.Column="2"
+                       Margin="4,0,8,0"
+                       VerticalAlignment="Center"
+                       FontSize="11"
+                       IsHitTestVisible="False"
+                       Text="Ctrl+E"
+                       Foreground="{DynamicResource Tnd.Text2}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <Button x:Name="ClearButton"
+                    Grid.Column="2"
+                    Width="20"
+                    Height="20"
+                    Margin="2,0,4,0"
+                    ToolTip="絞り込みを消す"
+                    Click="OnClearClick">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource ClearButtonStyle}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <TextBlock Text="&#xE711;"
+                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                           FontSize="10" />
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>

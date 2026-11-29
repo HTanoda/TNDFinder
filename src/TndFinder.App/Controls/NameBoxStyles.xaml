@@ -1,0 +1,38 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+    Shared look of the small name boxes shown in the window's overlay layer: the plus box of the address row (BreadcrumbBar) and the
+    tree's "new folder" box (FolderTree, 0.2.4 K02). One place for the frame, the edge, the red text and the button row, so the two boxes
+    cannot drift apart. The name TextBox and the two Buttons keep the Fluent implicit styles (a keyed style on them would replace Fluent),
+    so their few local values (font size 12, button width 72, gap 8) are written on the elements of both boxes.
+    Popups keep the dialog surface (the colour before feedback-1 Task 9), like menus. The translucent Stroke frame is drawn by the inner
+    edge over the box's own Surface (a Border fills its background only inside its frame), so the frame is one even line whatever the box covers.
+    -->
+    <!-- UseLayoutRounding: the box's height is rounded to whole device pixels, so its bottom edge is one sharp line at 125 % and 150 %
+         (the overlay layer rounds only the box's left and top; the tree's box, without the kind row, measured 86.96 DIP at 125 %). -->
+    <Style x:Key="Tnd.NameBoxFrame" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Tnd.Surface}" />
+        <Setter Property="Width" Value="280" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+    </Style>
+
+    <Style x:Key="Tnd.NameBoxEdge" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Stroke}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="10,8" />
+    </Style>
+
+    <Style x:Key="Tnd.NameBoxError" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,4,0,0" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{DynamicResource Tnd.ErrorBrush}" />
+    </Style>
+
+    <!-- OK and Cancel, right-aligned under the name. -->
+    <Style x:Key="Tnd.NameBoxButtons" TargetType="StackPanel">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
+</ResourceDictionary>

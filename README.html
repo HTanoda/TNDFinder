@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TND Finder - 仕事の続きから始められるファイルマネージャー</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #1b1d21;
+    --muted: #555b65;
+    --line: #dde1e7;
+    --accent: #0f6cbd;
+    --accent-soft: #e6f0fa;
+    --kbd-bg: #f1f3f6;
+    --shot-border: #dde1e7;
+    --shot-shadow: 0 2px 10px rgba(20, 30, 50, 0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17191d;
+      --surface: #1f2228;
+      --text: #e8eaee;
+      --muted: #a9b0bb;
+      --line: #343944;
+      --accent: #6cb4ff;
+      --accent-soft: #1d2a3a;
+      --kbd-bg: #2a2e36;
+      --shot-border: #4a5160;
+      --shot-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+    font-size: 16px;
+    line-height: 1.8;
+  }
+  main, header.top, footer {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+  header.top { padding-top: 48px; padding-bottom: 8px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand img { width: 48px; height: 48px; }
+  h1 { font-size: 2.2rem; line-height: 1.3; margin: 0; }
+  .version {
+    display: inline-block;
+    font-size: 0.85rem;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0 10px;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+  .lead { font-size: 1.15rem; margin: 16px 0 8px; }
+  .lead-sub { color: var(--muted); margin: 0 0 24px; }
+  h2 {
+    font-size: 1.5rem;
+    line-height: 1.4;
+    margin: 56px 0 16px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--accent);
+  }
+  h3 { font-size: 1.2rem; line-height: 1.4; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 12px; padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  figure { margin: 0; }
+  figure img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--shot-border);
+    border-radius: 8px;
+    box-shadow: var(--shot-shadow);
+    background: #ffffff;
+  }
+  figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+  .hero { margin: 8px 0 0; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-top: 32px;
+  }
+  .toc p { margin: 0 0 4px; font-weight: 600; }
+  .toc ol { margin: 0; padding-left: 1.6em; columns: 2; column-gap: 32px; }
+  .toc li { margin: 0; padding: 2px 0; break-inside: avoid; }
+  .toc .more { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-weight: 400; }
+  .toc .more a { margin-right: 1.5em; white-space: nowrap; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  /* どの項も同じ組み方: 文を上に、絵をその下の台 (.stage) に置く */
+  .feature {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 28px;
+    margin: 0 0 28px;
+  }
+  .others > li { min-width: 0; }
+  .feature .num {
+    display: inline-block;
+    min-width: 1.6em;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .feature h3 { font-size: 1.3rem; margin-bottom: 12px; }
+  .stage {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 24px;
+    margin-top: 20px;
+    padding: 28px;
+    background: var(--bg);
+    border-radius: 10px;
+  }
+  .stage > * { min-width: 0; }
+  .feature figcaption { text-align: left; }
+  /* 窓の全体の絵は、台に載せずに幅いっぱいに置く */
+  .feature > figure.full { margin-top: 20px; }
+  figure.full img { width: 100%; }
+  .keys { margin: 8px 0 0; color: var(--muted); font-size: 0.95rem; }
+  kbd {
+    font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+    font-size: 0.85em;
+    background: var(--kbd-bg);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 1px 6px;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .others {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 0;
+    list-style: none;
+  }
+  .others li {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 0;
+  }
+  .others strong { display: block; margin-bottom: 2px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 16px; }
+  .box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    border-radius: 10px;
+    padding: 16px 20px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  th { background: var(--accent-soft); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; width: 38%; }
+  .note { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
+  footer {
+    margin-top: 64px;
+    padding-top: 20px;
+    padding-bottom: 40px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  @media (max-width: 720px) {
+    h1 { font-size: 1.7rem; }
+    .pair, .others { grid-template-columns: 1fr; }
+    .feature { padding: 18px; }
+    .stage { padding: 14px; margin-left: -6px; margin-right: -6px; }
+    .toc ol { columns: 1; }
+    td:first-child { white-space: normal; }
+    th, td { padding: 8px 10px; }
+  }
+  @media print {
+    :root {
+      --bg: #ffffff; --surface: #ffffff; --text: #000000; --muted: #333333;
+      --line: #bbbbbb; --accent: #0f4f8a; --accent-soft: #eeeeee;
+      --kbd-bg: #ffffff; --shot-border: #bbbbbb; --shot-shadow: none;
+    }
+    body { font-size: 11pt; }
+    .feature, figure, table { break-inside: avoid; }
+    .toc { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <img src="src/TndFinder.App/Assets/icon_1024.png" alt="TND Finder のアイコン" width="48" height="48">
+    <h1>TND Finder <span class="version">版 0.6.0</span></h1>
+  </div>
+  <p class="lead">前の日の続きから、すぐに仕事を始められる Windows のファイルマネージャーです。</p>
+  <p class="lead-sub">画面をいくつかの「ペイン」に分け、ペインごとにフォルダーをタブで開けます。その並びを、仕事ごとの「親タブ」にまとめておけます。</p>
+  <figure class="hero full">
+    <img src="docs/readme/hero.png" alt="TND Finder の窓の全体。上に「見積と発注」「月次の報告」「会議の準備」「来期の予算」の 4 つの親タブ、左にお気に入り、右に大きさの違う 3 つのペインが並んでいる" width="1280" height="800">
+    <figcaption>上に親タブとツールバー、左にお気に入り、右にペインが並びます。この絵では、ペインを 3 つに分けています。</figcaption>
+  </figure>
+
+  <nav class="toc" aria-label="目次">
+    <p>目次</p>
+    <ol>
+      <li><a href="#resume">前の日の続きから始められる</a></li>
+      <li><a href="#split">画面を分割して、ペインごとにタブを持てる</a></li>
+      <li><a href="#parent-tabs">仕事ごとに、親タブで切り替える</a></li>
+      <li><a href="#palette">検索の窓 (コマンドパレット)</a></li>
+      <li><a href="#breadcrumb">パンくずで階層を行き来</a></li>
+      <li><a href="#tree">ツリーとお気に入り</a></li>
+      <li><a href="#spotlight">スポットライト</a></li>
+      <li><a href="#tabs">ピン留めとロック、タブが多いとき</a></li>
+      <li><a href="#drives">ネットワーク ドライブの状態がひと目で分かる</a></li>
+    </ol>
+    <p class="more"><a href="#others">そのほかの機能</a><a href="#install">動く環境と入れ方</a><a href="#keys">よく使うキー</a></p>
+  </nav>
+</header>
+
+<main>
+
+<h2 id="features">目玉の機能</h2>
+
+<section class="feature" id="resume">
+  <div class="text">
+    <h3><span class="num">1</span>前の日の続きから始められる</h3>
+    <p>親タブをいくつも作り、画面をいくつにも分け、タブをたくさん開いていても、そのままアプリを閉じてかまいません。次に立ち上げると、閉じたときの状態のまま開きます。</p>
+    <p>保存の操作も、開き直す操作も要りません。朝はアプリを立ち上げるだけで、きのうの続きから仕事を始められます。</p>
+    <p>次の起動でも、以下の状態がそのまま引き継がれます。</p>
+    <ul>
+      <li>親タブの並びと名前、見ていた親タブ</li>
+      <li>親タブごとの分割の形と、ペインの大きさ</li>
+      <li>ペインごとに開いていたタブと、見ていたタブ</li>
+      <li>タブごとの表示 (列、並び順、グループ化など) と、「戻る」「進む」の履歴</li>
+      <li>窓の位置と大きさ、左ペインの表示</li>
+    </ul>
+  </div>
+  <figure class="full">
+    <img src="docs/readme/resume.png" alt="TND Finder の窓の全体。4 つの親タブのうち「見積と発注」を開き、2 × 2 に分けた 4 つのペインに、それぞれ 3〜4 個のタブが開いている" width="1280" height="800" loading="lazy">
+    <figcaption>親タブが 4 つ。開いている「見積と発注」では、4 つのペインに 14 個のタブが並んでいます。この状態で閉じても、次に立ち上げると、このまま開きます。</figcaption>
+  </figure>
+</section>
+
+<section class="feature" id="split">
+  <div class="text">
+    <h3><span class="num">2</span>画面を分割して、ペインごとにタブを持てる</h3>
+    <p>ツールバーの「分割」で、画面を 2 つ、3 つ、4 つ、6 つのペインに分けられます。ペインの間の線をドラッグすると、大きさが変わります。</p>
+    <p>タブは、ペインごとに別々に持てます。左のペインに元のフォルダー、右のペインに送り先のフォルダーを並べて、見比べながら作業できます。</p>
+    <p class="keys">次のペインへ <kbd>F6</kbd>　1 つ目・2 つ目のペインへ <kbd>Ctrl+1</kbd> <kbd>Ctrl+2</kbd></p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="docs/readme/split-menu.png" alt="ツールバーの「分割」を押して、メニューを開いたところ。「1 ペイン」「左右に 2 分割」「上下に 2 分割」「2 × 2」「3 分割」「6 分割」が並ぶ" width="424" height="265" loading="lazy">
+      <figcaption>「分割」のメニュー</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="feature" id="parent-tabs">
+  <div class="text">
+    <h3><span class="num">3</span>仕事ごとに、親タブで切り替える</h3>
+    <p>親タブは、仕事ごとのまとまりです。親タブごとに、分割の形と、それぞれのペインで開いているタブを持ちます。</p>
+    <p>「見積と発注」「会議の準備」のように分けておけば、親タブを押すだけで、その仕事で使うフォルダーの並びに切り替わります。</p>
+    <p>末尾の「+」で足し、ダブルクリックで名前を変え、ドラッグで並べ替えられます。</p>
+    <p class="keys">次の親タブへ <kbd>Ctrl+PageDown</kbd>　前の親タブへ <kbd>Ctrl+PageUp</kbd></p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="docs/readme/groups.png" alt="窓の上の親タブの並び。「見積と発注」「月次の報告」「会議の準備」「来期の予算」と、末尾の「+」" width="518" height="40" loading="lazy">
+      <figcaption>窓の上に並ぶ親タブ</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="feature" id="palette">
+  <div class="text">
+    <h3><span class="num">4</span>検索の窓 (コマンドパレット)</h3>
+    <p>たくさん開いたタブの中から、行きたいタブを文字で探せます。<kbd>Ctrl+T</kbd> で開いて文字を打つと、全部の親タブ・全部のペインから、タブの名前・パス・親タブの名前で絞り込みます。</p>
+    <p>↑ ↓ で選んで Enter を押すと、そのタブへ移ります。分割を減らして隠れたペインのタブは、今のペインに新しいタブで開きます。</p>
+    <ul>
+      <li>語を空白で区切ると、全部の語を含むタブだけが残ります。全角と半角、ひらがなとカタカナは区別しません。</li>
+      <li>先頭に「&gt;」を打つと、コマンドを探して実行できます。</li>
+      <li>先頭に「/」を打つと、お気に入りを探して開けます。</li>
+    </ul>
+    <p class="keys">タブを探す <kbd>Ctrl+T</kbd>　コマンドを探す <kbd>Ctrl+Shift+P</kbd>　ツールバーの「⌘」のボタンでも開きます。</p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="docs/readme/palette.png" alt="検索の窓。欄に「見積 控え」と打ち、「見積_控え」2 つと「ミツモリ_控え」の 3 件が残ったところ" width="638" height="204" loading="lazy">
+      <figcaption>「見積 控え」と打ったところ。行の右に、親タブの名前とペインの番号が出ます。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="feature" id="breadcrumb">
+  <div class="text">
+    <h3><span class="num">5</span>パンくずで階層を行き来</h3>
+    <p>アドレスの行には、今いるフォルダーまでの道順が「共有 › 業務 › 2026年度」のように並びます (パンくず)。名前を押すと、そのフォルダーへ移ります。</p>
+    <p>名前の右の「›」を押すと、そのフォルダーの中にあるフォルダーが、メニューで出ます。上のフォルダーへ戻らなくても、「2026年度」から隣の「2025年度」へ、そのまま移れます。</p>
+    <p class="keys">アドレスを直に打つ <kbd>Alt+D</kbd>　上のフォルダーへ <kbd>Alt+↑</kbd>　戻る・進む <kbd>Alt+←</kbd> <kbd>Alt+→</kbd></p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="docs/readme/breadcrumb-siblings.png" alt="アドレスの行のパンくず「共有 › 業務 › 2026年度」と、「業務」の右の「›」から出たメニュー。「2024年度」「2025年度」「2026年度」「ひな形」が並び、今いる「2026年度」に印が付いて太字になっている" width="496" height="183" loading="lazy">
+      <figcaption>「業務」の右の「›」を押したところ。今いる「2026年度」に印が付きます。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="feature" id="tree">
+  <div class="text">
+    <h3><span class="num">6</span>ツリーとお気に入り</h3>
+    <p>左ペインは、上の「ツリー」「お気に入り」で切り替えます。</p>
+    <p>ツリーでは、フォルダーの階層をたどれます。名前を押すと、今のタブがその場所へ移り、中クリックすると、新しいタブで開きます。既定では、タブの場所が変わると、ツリーもその場所の行を選びます。</p>
+    <p>よく行くフォルダーは、お気に入りに足しておくと、1 回押すだけで開けます。</p>
+    <p class="keys">左ペインを隠す・出す <kbd>Ctrl+B</kbd></p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="src/TndFinder.App/Assets/Help/sidebar-tree.png" alt="左ペインのツリー。「デスクトップ」と、その下の「02_文書」を開いたところ" width="260" height="354" loading="lazy">
+      <figcaption>ツリー</figcaption>
+    </figure>
+    <figure>
+      <img src="docs/readme/sidebar-favorites.png" alt="左ペインのお気に入り。「02_文書」「見積」「会議資料」「写真」「アーカイブ」が並ぶ" width="256" height="220" loading="lazy">
+      <figcaption>お気に入り</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="feature" id="spotlight">
+  <div class="text">
+    <h3><span class="num">7</span>スポットライト</h3>
+    <p>画面を分けたまま、今使っているペインだけを大きく出す表示です。ほかのペインは隠れるだけで、タブは閉じません。切ると、全部のペインが、分割の形のとおりに並びます。</p>
+    <p>ペインが 2 つ以上あると、上に「ペインの帯」が出ます。帯には、ペインごとに、見ているタブの名前とタブの数が並びます。押すと、そのペインに切り替わります。</p>
+    <p class="keys">入れる・切る <kbd>Ctrl+Shift+Enter</kbd>　ツールバーの「分割」の右隣のボタンでも切り替えます。</p>
+  </div>
+  <figure class="full">
+    <img src="docs/readme/spotlight.png" alt="スポットライトを入れた窓の上のほう。ペインの帯に 4 つの区画が並び、1 つ目のペインが全面に出ている" width="1280" height="424" loading="lazy">
+    <figcaption>スポットライトを入れたところ。帯に 4 つのペインが並び、1 つ目のペインが大きく出ています。</figcaption>
+  </figure>
+</section>
+
+<section class="feature" id="tabs">
+  <div class="text">
+    <h3><span class="num">8</span>ピン留めとロック、タブが多いとき</h3>
+    <p>いつも使うタブは、右クリックの「ピン留め」と「ロック」で守れます。</p>
+    <ul>
+      <li>ピン留めしたタブは、列の左端に並びます。閉じようとすると、確認の窓が出ます。</li>
+      <li>ロックしたタブは、閉じられません。別のフォルダーへ移ろうとすると、移り先が新しいタブで開きます。</li>
+    </ul>
+    <p>タブの列は折り返して並び、入りきらないタブは「他 N」にまとまります。押すと、そのペインの全部のタブの一覧が開き、名前で絞り込めます。</p>
+    <p class="keys">ピン留め <kbd>Ctrl+Alt+P</kbd>　ロック <kbd>Ctrl+Alt+L</kbd>　閉じたタブを戻す <kbd>Ctrl+Shift+T</kbd></p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="docs/readme/tabs-more.png" alt="3 行に折り返したタブの列。左端にピン留めしたタブ、鍵の印の付いたロックしたタブ、最後の行の末尾に「他 13」のボタン" width="493" height="86" loading="lazy">
+      <figcaption>ピンの印のタブ、鍵の印のタブと、「他 13」のボタン</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="feature" id="drives">
+  <div class="text">
+    <h3><span class="num">9</span>ネットワーク ドライブの状態がひと目で分かる</h3>
+    <p>ツールバーのドライブのボタンに、ネットワーク ドライブの状態が丸の印で出ます。接続、再接続中、切断中を見分けられます。</p>
+    <p>切断されても、一覧は最後に読めた中身のまま残り、上に知らせの帯が出ます。接続が戻ると、表示中のタブを自動で読み直します。</p>
+  </div>
+  <div class="stage">
+    <figure>
+      <img src="docs/readme/drive-dots.png" alt="ツールバーのドライブのボタン。C: と D: は PC のドライブ、K: は接続、L: は再接続中、M: は切断中、N: はまだ確かめていないネットワーク ドライブ、末尾は共有のボタン" width="528" height="42" loading="lazy">
+      <figcaption>K: は接続、L: は再接続中、M: は切断中、N: は確かめる前です。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<h2 id="others">そのほかの機能</h2>
+
+<ul class="others">
+  <li><strong>絞り込み</strong>一覧の項目を、その場で名前で絞り込みます。<code>*.xlsx</code> のような書き方もできます (<kbd>Ctrl+E</kbd>)。</li>
+  <li><strong>グループ化</strong>名前・更新日時・種類・サイズで、項目を見出しに分けます。見出しは畳めます。</li>
+  <li><strong>日付付きの新しいフォルダー</strong>名前の頭に今日の日付 (既定では「20261128_」の形) が入ったフォルダーを作り、すぐ名前を打てます (<kbd>Ctrl+Shift+D</kbd>)。</li>
+  <li><strong>元に戻す</strong>名前の変更やごみ箱への削除などを、1 つずつ取り消せます (<kbd>Ctrl+Z</kbd>)。切り取りの貼り付け (移動) も、多くの場合は戻せます。完全な削除やドラッグでの移動は、戻せません。</li>
+  <li><strong>切り取った項目の薄い表示</strong>切り取った項目は、一覧で薄く出ます。一覧で Esc を押すと、切り取りをやめられます。</li>
+  <li><strong>復元ポイント</strong>親タブ・タブ・お気に入りの並びを、自動でときどき控えています。必要なときは、歯車のメニューの「復元ポイントから戻す…」で、前の時点に戻せます。</li>
+  <li><strong>エクスプローラーのウィンドウの取り込み</strong>今開いているエクスプローラーのフォルダーを、新しいタブで開きます (<kbd>Ctrl+Alt+I</kbd>)。元のウィンドウは、既定で閉じます。</li>
+  <li><strong>Tablacus Explorer からの取り込み</strong>Tablacus Explorer の親タブ・タブ・お気に入りなどを取り込めます。今の並びは、取り込んだ物に置き換わります。</li>
+  <li><strong>設定の持ち運び</strong>親タブ・タブ・お気に入りと、設定、キーの割り当てを 1 つの zip に書き出し、別の PC で読み込めます。読み込むと、その PC の物と置き換わります (窓の位置と大きさは変わりません)。</li>
+  <li><strong>ライトとダーク、背景の色</strong>配色は Windows に合わせるほか、ライト・ダークを選べます。背景の色も 7 種類から選べます。</li>
+  <li><strong>キーの割り当ての変更</strong>設定画面の「キー」で一覧を見て、「keymap.json を開く」から書き換えます。次の起動から変わります。</li>
+  <li><strong>アプリの中の「使い方」</strong>解説と絵を、アプリの中で読めます。<kbd>F1</kbd> か、ツールバーの「?」から開きます。</li>
+</ul>
+
+<h2 id="install">動く環境と入れ方</h2>
+
+<div class="pair">
+  <div class="box">
+    <h3>動く環境</h3>
+    <ul>
+      <li>Windows 10 (1809 以降) / 11 の x64 版</li>
+      <li>.NET のインストールは要りません (アプリに同梱しています)。</li>
+      <li>インストールにも、ふだんの利用にも、インターネットへの接続は要りません。</li>
+    </ul>
+  </div>
+  <div class="box">
+    <h3>入れ方</h3>
+    <ul>
+      <li>インストーラー <code>TNDFinder-Setup-0.6.0.exe</code> を実行し、画面に沿って進めます。</li>
+      <li>管理者の権限は要りません。</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="keys">よく使うキー</h2>
+
+<table>
+  <thead>
+    <tr><th>キー</th><th>動き</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><kbd>Ctrl+T</kbd></td><td>検索の窓で、タブを探す</td></tr>
+    <tr><td><kbd>Ctrl+Shift+P</kbd></td><td>検索の窓で、コマンドを探す</td></tr>
+    <tr><td><kbd>Ctrl+N</kbd></td><td>新しいタブ</td></tr>
+    <tr><td><kbd>Ctrl+W</kbd></td><td>タブを閉じる</td></tr>
+    <tr><td><kbd>Ctrl+Shift+T</kbd></td><td>閉じたタブを戻す</td></tr>
+    <tr><td><kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd></td><td>次のタブへ / 前のタブへ</td></tr>
+    <tr><td><kbd>Ctrl+PageDown</kbd> / <kbd>Ctrl+PageUp</kbd></td><td>次の親タブへ / 前の親タブへ</td></tr>
+    <tr><td><kbd>F6</kbd></td><td>次のペインへ</td></tr>
+    <tr><td><kbd>Ctrl+1</kbd> 〜 <kbd>Ctrl+6</kbd></td><td>1 つ目〜6 つ目のペインへ</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Enter</kbd></td><td>スポットライトを入れる・切る</td></tr>
+    <tr><td><kbd>Ctrl+B</kbd></td><td>左ペインを隠す・出す</td></tr>
+    <tr><td><kbd>Alt+D</kbd></td><td>アドレスを直に打つ</td></tr>
+    <tr><td><kbd>Alt+←</kbd> / <kbd>Alt+→</kbd></td><td>戻る / 進む</td></tr>
+    <tr><td><kbd>Alt+↑</kbd> / <kbd>Backspace</kbd></td><td>上のフォルダーへ</td></tr>
+    <tr><td><kbd>Ctrl+E</kbd></td><td>絞り込み</td></tr>
+    <tr><td><kbd>F2</kbd></td><td>名前の変更</td></tr>
+    <tr><td><kbd>Ctrl+Shift+N</kbd></td><td>新しいフォルダー</td></tr>
+    <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>日付付きの新しいフォルダー</td></tr>
+    <tr><td><kbd>Ctrl+Z</kbd></td><td>元に戻す</td></tr>
+    <tr><td><kbd>F5</kbd></td><td>最新の情報に更新</td></tr>
+    <tr><td><kbd>F1</kbd></td><td>「使い方」の窓</td></tr>
+    <tr><td><kbd>Ctrl+,</kbd></td><td>設定画面</td></tr>
+  </tbody>
+</table>
+<p class="note">既定の割り当てです。keymap.json で変えられます。</p>
+
+</main>
+
+<footer>
+  <p>Copyright (c) 2026 HIROKI TANODA (TND)　MIT License</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,351 @@
+<UserControl x:Class="TndFinder.App.Controls.BreadcrumbBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             Focusable="False"
+             Height="36">
+    <!-- DataContext is the BreadcrumbViewModel of the pane's active tab. ui-refresh Task 6 (design 5.7): a 36 px row without the 1 px divider
+         line (the line above the column headers divides it from the list). Left to right: back, forward and plus (28 x 28, corner radius 6),
+         the address field (height 28, corner radius 6, Tnd.Subtle). The filter box of the same row is FilterField, hosted by PaneView (it binds
+         to the list of the active tab, this bar to its breadcrumb). No transitions: press feedback switches on mouse down. -->
+    <UserControl.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <!-- The plus box's frame, edge, red text and button row (shared with the tree's new folder box) -->
+            <ResourceDictionary Source="NameBoxStyles.xaml" />
+        </ResourceDictionary.MergedDictionaries>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <!-- Shared look for the glyph buttons and crumbs: hover fill on hover, subtle fill on press, nothing animated. -->
+        <Style x:Key="BarButtonStyle" TargetType="Button">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The same for buttons inside the Subtle address field (crumbs, the overflow button): the hover fill is Tnd.FieldHover, which is the
+             translucent Hover token since U-C fix X1 (it was Stroke from 0.2.0, when the opaque Hover was almost the same colour as Subtle in light).
+             The buttons outside the field (back, forward, plus) sit on Surface and use Tnd.Hover directly. -->
+        <Style x:Key="FieldButtonStyle" TargetType="Button" BasedOn="{StaticResource BarButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.FieldHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The icon font sits on the glyph TextBlock only, not on the button: a menu opened from the button (the history menu)
+             has no logical parent and inherits its font from the button, so a button font drew the menu text as boxes. -->
+        <Style x:Key="NavButtonStyle" TargetType="Button" BasedOn="{StaticResource BarButtonStyle}">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="12" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="CrumbTemplate" DataType="{x:Type vm:Crumb}">
+            <!-- DockPanel, not StackPanel: when the panel gives the leftmost kept crumb less than it wants, the label trims with an ellipsis. -->
+            <DockPanel Height="24" VerticalAlignment="Center" LastChildFill="True">
+                <!-- The chevron opens the sibling folder menu: the folders inside this crumb's folder (0.6.0, design 2026-11-28 5.5). The wrapper swallows
+                     a press in the gap around the button so it does not enter edit mode. A right click on it still opens the address menu (RoutesToAncestorMenu).
+                     After the last crumb (the current folder) it is collapsed: it would point at nothing (final F12). -->
+                <Border x:Name="ChevronArea" DockPanel.Dock="Right" Background="Transparent" MouseLeftButtonDown="OnChevronAreaMouseDown">
+                    <Button x:Name="ChevronButton"
+                            Style="{StaticResource FieldButtonStyle}"
+                            Width="16"
+                            Click="OnChevronClick"
+                            ToolTip="{Binding ChevronName}"
+                            AutomationProperties.Name="{Binding ChevronName}">
+                        <!-- The separator: a chevron of 10 in Text3 (a local colour, so the button style does not change it). -->
+                        <TextBlock Text="&#xE76C;"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource Tnd.Text3}"
+                                   VerticalAlignment="Center" />
+                    </Button>
+                </Border>
+                <!-- Click navigates. A 500 ms press on any crumb (the current one is not a link) opens the ancestor menu instead; so does a right click on the parent crumb. -->
+                <Button x:Name="CrumbButton"
+                        Style="{StaticResource FieldButtonStyle}"
+                        Padding="5,0"
+                        Foreground="{DynamicResource Tnd.Text2}"
+                        ToolTip="{Binding Path}"
+                        Click="OnCrumbClick"
+                        PreviewMouseLeftButtonDown="OnCrumbPreviewDown"
+                        PreviewMouseLeftButtonUp="OnCrumbPreviewUp"
+                        MouseLeave="OnCrumbMouseLeave">
+                    <TextBlock x:Name="CrumbText"
+                               Text="{Binding Label}"
+                               FontSize="12"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                </Button>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLast}" Value="True">
+                    <Setter TargetName="CrumbText" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="CrumbText" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                    <!-- The current place is not a link: a click on it falls through to the bar and starts editing. -->
+                    <Setter TargetName="CrumbButton" Property="IsHitTestVisible" Value="False" />
+                    <Setter TargetName="ChevronArea" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+      </ResourceDictionary>
+    </UserControl.Resources>
+
+    <DockPanel Background="{DynamicResource Tnd.Surface}" LastChildFill="True">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="8,0,6,0">
+            <Button x:Name="BackButton"
+                    Style="{StaticResource NavButtonStyle}"
+                    Content="&#xE72B;"
+                    ToolTip="戻る (長押し・右クリックで履歴)"
+                    IsEnabled="{Binding CanGoBack}"
+                    Click="OnBackClick"
+                    PreviewMouseLeftButtonDown="OnBackPreviewDown"
+                    PreviewMouseLeftButtonUp="OnBackPreviewUp"
+                    MouseLeave="OnBackMouseLeave"
+                    PreviewMouseRightButtonUp="OnBackRightUp" />
+            <Button x:Name="ForwardButton"
+                    Style="{StaticResource NavButtonStyle}"
+                    Content="&#xE72A;"
+                    ToolTip="進む"
+                    IsEnabled="{Binding CanGoForward}"
+                    Click="OnForwardClick" />
+            <!-- New folder / file. The parent crumb (and Backspace / Alt+Up) replaces the old up button. Disabled buttons still show why. -->
+            <Button x:Name="NewButton"
+                    Style="{StaticResource NavButtonStyle}"
+                    Content="&#xE710;"
+                    ToolTip="{Binding NewItemToolTip}"
+                    ToolTipService.ShowOnDisabled="True"
+                    IsEnabled="{Binding CanCreate}"
+                    Click="OnNewClick" />
+            <!--
+            The new item box. Only its XAML home: BreadcrumbBar takes it out of this holder in the constructor and shows it in the window's overlay
+            layer (OverlayHost, feedback-3 H10) under the plus button, left-aligned, while NewItem.IsOpen (DataContext = the NewItemViewModel, set only
+            while shown). The overlay closes it on a press outside, Esc, a title bar press, deactivation and resize; the name box also closes it when
+            focus leaves. No animation.
+            -->
+            <Decorator x:Name="NewItemHolder" Visibility="Collapsed">
+                <!-- The frame (Surface, 280 wide) and the inner Stroke edge come from NameBoxStyles.xaml, shared with the tree's new folder box. -->
+                <Border x:Name="NewItemBox" Style="{StaticResource Tnd.NameBoxFrame}">
+                  <Border x:Name="NewItemEdge" Style="{StaticResource Tnd.NameBoxEdge}">
+                    <StackPanel>
+                        <!-- No GroupName: the two buttons are grouped by this StackPanel. A shared GroupName grouped the buttons of the
+                             popups of several panes together, so binding a new bar on a group switch unchecked the other bars and their
+                             TwoWay bindings bounced the change back until the stack overflowed (seen in the Task 26 measurement run). -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <RadioButton x:Name="FolderRadio"
+                                         Focusable="False"
+                                         MinWidth="0"
+                                         Margin="0,0,16,0"
+                                         Content="フォルダー"
+                                         IsChecked="{Binding IsFolder, Mode=TwoWay}" />
+                            <RadioButton x:Name="FileRadio"
+                                         Focusable="False"
+                                         MinWidth="0"
+                                         Content="ファイル"
+                                         IsChecked="{Binding IsFile, Mode=TwoWay}" />
+                        </StackPanel>
+                        <TextBox x:Name="NewItemNameBox"
+                                 AllowDrop="False"
+                                 FontSize="12"
+                                 Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                 PreviewKeyDown="OnNewItemPreviewKeyDown"
+                                 LostKeyboardFocus="OnNewItemLostFocus" />
+                        <TextBlock x:Name="NewItemError"
+                                   Style="{StaticResource Tnd.NameBoxError}"
+                                   Text="{Binding Error}"
+                                   Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}" />
+                        <!-- Not focusable: focus and the IME stay in the name box, so a press does not close the popup through the lost-focus path.
+                             No IsDefault / IsCancel: Enter and Esc are handled by the name box and run the same methods as these buttons. -->
+                        <StackPanel Style="{StaticResource Tnd.NameBoxButtons}">
+                            <Button x:Name="NewItemOkButton"
+                                    Focusable="False"
+                                    MinWidth="72"
+                                    Content="OK"
+                                    IsEnabled="{Binding IsIdle}"
+                                    Click="OnNewItemOkClick" />
+                            <Button x:Name="NewItemCancelButton"
+                                    Focusable="False"
+                                    MinWidth="72"
+                                    Margin="8,0,0,0"
+                                    Content="キャンセル"
+                                    Click="OnNewItemCancelClick" />
+                        </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </Border>
+            </Decorator>
+        </StackPanel>
+
+        <!-- Address field: crumbs, or the edit box. A click on its empty part starts editing. A right click opens the copy / edit / Explorer menu (the ancestor menu on the parent crumb).
+             Height 28, corner radius 6, Tnd.Subtle. The border is transparent except in high contrast (Tnd.FieldBorder), where Subtle is the window colour and the field would not show. -->
+        <Border x:Name="AddressArea"
+                Height="28"
+                VerticalAlignment="Center"
+                Margin="0,0,8,0"
+                Padding="3,0,3,0"
+                CornerRadius="6"
+                BorderThickness="1"
+                BorderBrush="{DynamicResource Tnd.FieldBorder}"
+                Background="{DynamicResource Tnd.Subtle}"
+                MouseLeftButtonDown="OnAddressAreaMouseDown"
+                MouseRightButtonUp="OnAddressAreaRightUp">
+            <DockPanel LastChildFill="True">
+                <!-- Folder state at the right end of the field: greyed plug for Disconnected, error mark for NotFound. -->
+                <TextBlock x:Name="StateGlyph"
+                           DockPanel.Dock="Right"
+                           Margin="4,0,6,0"
+                           VerticalAlignment="Center"
+                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                           FontSize="12"
+                           Text="{Binding StateGlyph}"
+                           Foreground="{DynamicResource TextFillColorDisabledBrush}"
+                           ToolTip="{Binding StateToolTip}"
+                           Visibility="{Binding HasStateGlyph, Converter={StaticResource BoolToVis}}" />
+                <Grid>
+                    <Grid x:Name="CrumbHost">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <!-- PlainPeerItemsControl: no per-item automation peers (the crumbs change on every group switch; see the class). -->
+                        <controls:PlainPeerItemsControl x:Name="CrumbItems"
+                                                        Focusable="False"
+                                                        HorizontalAlignment="Left"
+                                                        ItemsSource="{Binding Crumbs}"
+                                                        ItemTemplate="{StaticResource CrumbTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <controls:BreadcrumbPanel OverflowWidth="24" Loaded="OnCrumbPanelLoaded" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </controls:PlainPeerItemsControl>
+                        <Button x:Name="OverflowButton"
+                                Style="{StaticResource FieldButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Width="22"
+                                Height="24"
+                                Visibility="Collapsed"
+                                ToolTip="省略された場所"
+                                Click="OnOverflowClick">
+                            <TextBlock Text="…" FontSize="13" Foreground="{DynamicResource Tnd.Text2}" VerticalAlignment="Center" />
+                        </Button>
+                    </Grid>
+
+                    <Border x:Name="EditFrame"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasError}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Tnd.ErrorBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBox x:Name="EditBox"
+                                 AllowDrop="False"
+                                 MinHeight="0"
+                                 Padding="6,1"
+                                 FontSize="12"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}"
+                                 PreviewKeyDown="OnEditPreviewKeyDown"
+                                 LostKeyboardFocus="OnEditLostFocus" />
+                    </Border>
+
+                    <Popup x:Name="SuggestPopup"
+                           PlacementTarget="{Binding ElementName=EditFrame}"
+                           Placement="Bottom"
+                           AllowsTransparency="False"
+                           StaysOpen="True"
+                           Focusable="False"
+                           IsOpen="{Binding IsSuggestionsOpen, Mode=OneWay}">
+                        <!-- The translucent Stroke frame is drawn by an inner border over the popup's own Surface (a Border fills its background
+                             only inside its frame; an opaque popup has no window colour under it). -->
+                        <Border Background="{DynamicResource Tnd.Surface}"
+                                MinWidth="{Binding ActualWidth, ElementName=EditFrame}">
+                          <Border BorderBrush="{DynamicResource Tnd.Stroke}" BorderThickness="1">
+                            <ListBox x:Name="SuggestList"
+                                     Focusable="False"
+                                     MaxHeight="320"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     ItemsSource="{Binding Suggestions}"
+                                     SelectedIndex="{Binding SelectedSuggestionIndex, Mode=TwoWay}"
+                                     PreviewMouseLeftButtonUp="OnSuggestionMouseUp">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="Focusable" Value="False" />
+                                        <Setter Property="Padding" Value="8,3" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontSize="12" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                          </Border>
+                        </Border>
+                    </Popup>
+                </Grid>
+            </DockPanel>
+        </Border>
+    </DockPanel>
+</UserControl>

@@ -1,0 +1,186 @@
+<Window x:Class="TndFinder.App.Views.ImportWizard"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Title}"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="680"
+        Height="620"
+        MinWidth="520"
+        MinHeight="460"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        ResizeMode="CanResizeWithGrip"
+        Background="{DynamicResource Tnd.Base}">
+    <!-- DataContext is the ImportWizardViewModel (Task 23). Work runs on workers; IsBusy disables the buttons. No animations. -->
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </Window.Resources>
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Start page: first run shows 3 choices; the manage mode shows re-import / export / import -->
+        <StackPanel Grid.Row="0" Visibility="{Binding IsStartPage, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Margin="0,0,0,12" TextWrapping="Wrap"
+                       Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVisibility}}"
+                       Text="これまでの作業場をどこから持ってくるか選んでください。あとから設定ボタンの「取り込みと持ち運び…」でも行えます。" />
+            <TextBlock Margin="0,0,0,12" TextWrapping="Wrap"
+                       Visibility="{Binding IsManage, Converter={StaticResource BoolToVisibility}}"
+                       Text="取り込みと読み込みは、現在の作業場を復元ポイントに残してから上書きします。" />
+            <Button x:Name="ChooseTablacusButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Margin="0,0,0,8" Padding="12,8"
+                    Command="{Binding ChooseTablacusCommand}"
+                    Content="Tablacus から取り込む (フォルダを選ぶ)" />
+            <Button x:Name="ChooseBundleButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Margin="0,0,0,8" Padding="12,8"
+                    Command="{Binding ChooseBundleCommand}"
+                    Content="設定とワークスペースのファイル (zip) から復元" />
+            <Button x:Name="StartEmptyButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Margin="0,0,0,8" Padding="12,8"
+                    Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVisibility}}"
+                    Command="{Binding StartEmptyCommand}"
+                    Content="空で始める" />
+            <Button x:Name="ExportButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Margin="0,0,0,8" Padding="12,8"
+                    Visibility="{Binding IsManage, Converter={StaticResource BoolToVisibility}}"
+                    Command="{Binding ExportCommand}"
+                    Content="設定とワークスペースを書き出し…" />
+        </StackPanel>
+
+        <!-- Tablacus page -->
+        <Grid Grid.Row="0" Visibility="{Binding IsTablacusPage, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="110" />
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Margin="0,0,0,4" Text="Tablacus Explorer のフォルダー (config と addons がある場所)" />
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FolderBox" Grid.Column="0" AllowDrop="False"
+                         AutomationProperties.Name="Tablacus Explorer のフォルダー"
+                         Text="{Binding TablacusDir, UpdateSourceTrigger=PropertyChanged}" />
+                <Button Grid.Column="1" Margin="8,0,0,0" MinWidth="80" Content="参照…" Command="{Binding BrowseTablacusCommand}" />
+                <Button Grid.Column="2" Margin="8,0,0,0" MinWidth="80" Content="確認" Command="{Binding CheckTablacusCommand}" />
+            </Grid>
+            <TextBlock Grid.Row="2" Margin="0,4,0,8" TextWrapping="Wrap" Text="{Binding FolderStatus}" />
+            <TextBlock Grid.Row="3" Margin="0,0,0,4" TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding PreviewText}"
+                       Visibility="{Binding HasPreview, Converter={StaticResource BoolToVisibility}}" />
+            <ListBox x:Name="WarningsList" Grid.Row="4" MinHeight="60"
+                     AutomationProperties.Name="警告"
+                     ItemsSource="{Binding Warnings}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+            <StackPanel Grid.Row="5" Margin="0,8,0,4" Orientation="Horizontal">
+                <TextBlock Margin="0,0,12,0" VerticalAlignment="Center" Text="UNC パスの扱い:" />
+                <RadioButton Margin="0,0,12,0" GroupName="UncPolicy" Content="そのまま" IsChecked="{Binding PolicyKeep}" />
+                <RadioButton Margin="0,0,12,0" GroupName="UncPolicy" Content="K: に寄せる" IsChecked="{Binding PolicyLetter}"
+                             ToolTip="下の対応表にある共有はドライブ文字のパスにそろえます" />
+                <RadioButton GroupName="UncPolicy" Content="UNC に寄せる" IsChecked="{Binding PolicyUnc}"
+                             ToolTip="下の対応表にあるドライブ文字は UNC のパスにそろえます" />
+            </StackPanel>
+            <Grid Grid.Row="6" Margin="0,4,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center" Text="ドライブの対応表 (今の割り当てから作成。編集できます)" />
+                <Button Grid.Column="1" Margin="8,0,0,0" Content="行を追加" Command="{Binding AddDriveCommand}" />
+                <Button Grid.Column="2" Margin="8,0,0,0" Content="行を削除" Command="{Binding RemoveDriveCommand}" />
+            </Grid>
+            <DataGrid x:Name="DriveGrid" Grid.Row="7"
+                      AutomationProperties.Name="ドライブの対応表"
+                      ItemsSource="{Binding Drives}"
+                      SelectedItem="{Binding SelectedDrive}"
+                      AutoGenerateColumns="False"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="ドライブ" Width="90" Binding="{Binding Letter, UpdateSourceTrigger=PropertyChanged}" />
+                    <DataGridTextColumn Header="UNC" Width="*" Binding="{Binding Unc, UpdateSourceTrigger=PropertyChanged}" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+
+        <!-- Bundle page -->
+        <Grid Grid.Row="0" Visibility="{Binding IsBundlePage, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Margin="0,0,0,4" Text="設定とワークスペースのファイル (zip)" />
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="BundleBox" Grid.Column="0" AllowDrop="False"
+                         AutomationProperties.Name="設定とワークスペースのファイル"
+                         Text="{Binding BundlePath, UpdateSourceTrigger=PropertyChanged}" />
+                <Button Grid.Column="1" Margin="8,0,0,0" MinWidth="80" Content="参照…" Command="{Binding BrowseBundleCommand}" />
+            </Grid>
+            <Grid Grid.Row="2" Margin="0,12,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                           Text="パスの置き換え (前方一致。上の行から順に、最初に一致した 1 行だけ使います)" />
+                <Button Grid.Column="1" Margin="8,0,0,0" Content="行を追加" Command="{Binding AddRuleCommand}" />
+                <Button Grid.Column="2" Margin="8,0,0,0" Content="行を削除" Command="{Binding RemoveRuleCommand}" />
+            </Grid>
+            <DataGrid x:Name="RuleGrid" Grid.Row="3"
+                      AutomationProperties.Name="パスの置き換え"
+                      ItemsSource="{Binding Rules}"
+                      SelectedItem="{Binding SelectedRule}"
+                      AutoGenerateColumns="False"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="From (元のパス)" Width="*" Binding="{Binding From, UpdateSourceTrigger=PropertyChanged}" />
+                    <DataGridTextColumn Header="To (この PC のパス)" Width="*" Binding="{Binding To, UpdateSourceTrigger=PropertyChanged}" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+
+        <!-- Progress and errors (errors point to the log) -->
+        <StackPanel Grid.Row="1" Margin="0,12,0,0">
+            <TextBlock x:Name="ProgressText" TextWrapping="Wrap" Text="{Binding Progress}" />
+            <TextBlock x:Name="ErrorTextBlock" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                       Text="{Binding ErrorText}" />
+        </StackPanel>
+
+        <!-- Buttons -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Button x:Name="BackButton" HorizontalAlignment="Left" MinWidth="96" Content="戻る"
+                    Visibility="{Binding ShowBack, Converter={StaticResource BoolToVisibility}}"
+                    Command="{Binding BackCommand}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="ImportTablacusButton" MinWidth="120" Margin="0,0,8,0" Content="取り込む"
+                        Visibility="{Binding IsTablacusPage, Converter={StaticResource BoolToVisibility}}"
+                        Command="{Binding ImportTablacusCommand}" />
+                <Button x:Name="ImportBundleButton" MinWidth="120" Margin="0,0,8,0" Content="読み込む"
+                        Visibility="{Binding IsBundlePage, Converter={StaticResource BoolToVisibility}}"
+                        Command="{Binding ImportBundleCommand}" />
+                <Button x:Name="CloseButton" MinWidth="96" Content="閉じる" IsCancel="True" IsEnabled="{Binding IsIdle}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

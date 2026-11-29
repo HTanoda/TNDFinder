@@ -1,0 +1,305 @@
+<UserControl x:Class="TndFinder.App.Controls.PaletteView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             Focusable="False"
+             PreviewKeyDown="OnPreviewKeyDown"
+             PreviewMouseLeftButtonDown="OnRootLeftDown"
+             PreviewMouseLeftButtonUp="OnRootLeftUp">
+    <!--
+    The search overlay (Ctrl+T / Ctrl+Shift+P, design 2026-11-23 5.4). MainWindow shows this control in the window's overlay (OverlayHost) at the
+    top centre of the window content. DataContext = PaletteViewModel. Same look as the "more" tab list (TabOverflowList.xaml): Surface with a 1 px
+    Stroke border and radius 8; the field in the look of the filter field (Subtle, focus border Accent), 32 high with 13 text. Rows 44 high with a
+    detail line (28 without), name 12, place and detail 11 in Text2. The rows area is at most 440 high and scrolls. A footer 24 high: the hint on the
+    left and the count on the right. Rows never take focus: the keyboard stays in the field, which handles the keys here.
+    -->
+    <UserControl.Resources>
+        <!-- The bare text box of the pane's filter field (as in TabOverflowList.xaml). -->
+        <Style x:Key="FieldTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource Tnd.Text1}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="Transparent">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="RowTemplate" DataType="{x:Type vm:PaletteRow}">
+            <Border x:Name="RowRoot"
+                    Height="44"
+                    Padding="8,0"
+                    CornerRadius="4"
+                    SnapsToDevicePixels="True"
+                    Background="Transparent">
+                <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <!-- The tab's icon, by the rule of the tab strip (TabViewModel.ShowIcon). -->
+                    <Image x:Name="Icon"
+                           Width="16"
+                           Height="16"
+                           Margin="0,0,6,0"
+                           VerticalAlignment="Center"
+                           Visibility="Collapsed"
+                           Source="{Binding Tab.Icon}" />
+                    <!-- PinnedFill (U+E842), as on the tab. -->
+                    <TextBlock x:Name="PinGlyph"
+                               Grid.Column="1"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Center"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="12"
+                               Text="&#xE842;"
+                               Visibility="Collapsed"
+                               Foreground="{DynamicResource Tnd.Pin}" />
+                    <!-- The drawn lock of the tab (as in TabOverflowList.xaml). -->
+                    <Grid x:Name="LockGlyph"
+                          Grid.Column="2"
+                          Width="12"
+                          Height="12"
+                          Margin="0,0,6,0"
+                          VerticalAlignment="Center"
+                          Visibility="Collapsed">
+                        <Path Data="M3.75,6 V4.25 A2.25,2.25 0 0 1 8.25,4.25 V6"
+                              StrokeThickness="1.25"
+                              Stroke="{DynamicResource Tnd.LockLine}" />
+                        <Border Width="9"
+                                Height="6.5"
+                                Margin="1.5,5,0,0"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                CornerRadius="1.5"
+                                BorderThickness="1"
+                                BorderBrush="{DynamicResource Tnd.LockLine}"
+                                Background="{DynamicResource Tnd.Lock}" />
+                    </Grid>
+                    <TextBlock x:Name="NameText"
+                               Grid.Column="3"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Text="{Binding Name}"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Tnd.Text1}" />
+                    <TextBlock x:Name="PlaceText"
+                               Grid.Column="4"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               Text="{Binding Place}"
+                               Foreground="{DynamicResource Tnd.Text2}" />
+                    <TextBlock x:Name="DetailText"
+                               Grid.Row="1"
+                               Grid.Column="3"
+                               Grid.ColumnSpan="2"
+                               Margin="0,2,0,0"
+                               FontSize="11"
+                               Text="{Binding Detail}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Detail}"
+                               Foreground="{DynamicResource Tnd.Text2}" />
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Tab.ShowIcon}" Value="True">
+                    <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tab.Icon}" Value="{x:Null}">
+                    <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <!-- A favorite row: the favorite's icon (as on the favorites bar). -->
+                <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                    <Setter TargetName="Icon" Property="Source" Value="{Binding Favorite.Icon}" />
+                    <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <!-- A command that cannot run now: name and key in the disabled text colour of the bars (BarStyles.xaml). -->
+                <DataTrigger Binding="{Binding CanRun}" Value="False">
+                    <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+                    <Setter TargetName="PlaceText" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tab.IsPinned}" Value="True">
+                    <Setter TargetName="PinGlyph" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tab.IsLocked}" Value="True">
+                    <Setter TargetName="LockGlyph" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Detail}" Value="">
+                    <Setter TargetName="RowRoot" Property="Height" Value="28" />
+                    <Setter TargetName="DetailText" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCursor}" Value="True">
+                    <Setter TargetName="RowRoot" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                </DataTrigger>
+                <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="RowRoot" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <!-- Frame and fill as in TabOverflowList.xaml (the Stroke line drawn on the overlay's own Surface; fill radius 8.5 outside the line at 8). -->
+    <Border x:Name="Frame"
+            CornerRadius="8.5"
+            Background="{DynamicResource Tnd.Surface}">
+      <Border x:Name="FrameEdge"
+              CornerRadius="8"
+              BorderThickness="1"
+              BorderBrush="{DynamicResource Tnd.Stroke}">
+        <DockPanel>
+            <Border x:Name="FieldFrame"
+                    DockPanel.Dock="Top"
+                    Height="32"
+                    Margin="8,8,8,4"
+                    CornerRadius="6"
+                    BorderThickness="1"
+                    Background="{DynamicResource Tnd.Subtle}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{DynamicResource Tnd.FieldBorder}" />
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Accent}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Margin="10,0,8,0"
+                               VerticalAlignment="Center"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="13"
+                               IsHitTestVisible="False"
+                               Text="&#xE721;"
+                               Foreground="{DynamicResource Tnd.Text3}" />
+                    <Grid Grid.Column="1" Margin="0,0,10,0">
+                        <TextBox x:Name="InputBox"
+                                 Style="{StaticResource FieldTextBoxStyle}"
+                                 Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock x:Name="Placeholder"
+                                   VerticalAlignment="Center"
+                                   FontSize="{Binding FontSize, ElementName=InputBox}"
+                                   FontFamily="{Binding FontFamily, ElementName=InputBox}"
+                                   IsHitTestVisible="False"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="タブを探す  ( > コマンド   / お気に入り )"
+                                   Foreground="{DynamicResource Tnd.Text2}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=InputBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Grid>
+            </Border>
+            <Border x:Name="Footer"
+                    DockPanel.Dock="Bottom"
+                    Height="24"
+                    Padding="12,0"
+                    BorderThickness="0,1,0,0"
+                    BorderBrush="{DynamicResource Tnd.Stroke}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="HintLabel"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               Text="{Binding HintText}"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Tnd.Text2}" />
+                    <TextBlock x:Name="CountLabel"
+                               Grid.Column="1"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               Text="{Binding CountText}"
+                               Foreground="{DynamicResource Tnd.Text2}" />
+                </Grid>
+            </Border>
+            <Grid>
+                <TextBlock x:Name="EmptyLabel"
+                           Height="28"
+                           Margin="12,0"
+                           FontSize="12"
+                           Padding="0,6,0,0"
+                           Text="{Binding EmptyText}"
+                           Foreground="{DynamicResource Tnd.Text2}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasRows}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <!-- Virtualized: only the rows in view (and a few around) get containers. The scroll viewer is the items control's own, so that
+                     the stacking panel can virtualize; it scrolls by pixel as before. -->
+                <ItemsControl x:Name="RowsHost"
+                              MaxHeight="440"
+                              Focusable="False"
+                              ItemsSource="{Binding Rows}"
+                              ItemTemplate="{StaticResource RowTemplate}"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Pixel"
+                              ScrollViewer.CanContentScroll="True">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer x:Name="RowsScroller"
+                                          Padding="4,0,4,4"
+                                          Focusable="False"
+                                          CanContentScroll="True"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter />
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                </ItemsControl>
+            </Grid>
+        </DockPanel>
+      </Border>
+    </Border>
+</UserControl>

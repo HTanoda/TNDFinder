@@ -1,0 +1,392 @@
+<Window x:Class="TndFinder.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:TndFinder.App.Controls"
+        xmlns:views="clr-namespace:TndFinder.App.Views"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="TND Finder"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="1280"
+        Height="800"
+        MinWidth="480"
+        MinHeight="320"
+        Background="{DynamicResource Tnd.Base}">
+    <!-- RootGrid.Margin: 0, or (custom title bar, maximized) the part of the window outside the monitor work area (ApplyMaximizedInset). -->
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--
+        Custom title bar (appearance.customTitleBar, ui-refresh Task 3): icon, name, the group tabs and the caption buttons on one 40 high Chrome row
+        (UI spec 2026-11-13: the title bar has its own token, the same colour as Base in the default background).
+        Free space is the caption (WindowChrome: drag, double click, system menu); the group tabs and "+" opt in as client (IsHitTestVisibleInChrome).
+        The caption buttons are hit-tested by MainWindow (WM_NCHITTEST returns HTMINBUTTON / HTMAXBUTTON / HTCLOSE so Windows 11 shows the snap
+        layouts on the maximize button); their hover and pressed looks come from CaptionButtonState, set from the non-client mouse messages.
+        Collapsed with the OS title bar; then the group tabs sit in ClassicGroupRow.
+        -->
+        <Border x:Name="TitleBar" Grid.Row="0" Height="40" Background="{DynamicResource Tnd.Chrome}">
+            <Border.Resources>
+                <Style x:Key="CaptionButtonStyle" TargetType="Button">
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="Width" Value="46" />
+                    <Setter Property="Height" Value="40" />
+                    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+                    <Setter Property="FontSize" Value="10" />
+                    <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <!--
+                            Later triggers win: inactive window (glyph Text2; Text3 fell to 3.87 on the light blue chrome, Task U-C), hover (Hover), pressed, then the close button (Tag "Close"):
+                            hover Tnd.CloseHover with a Tnd.OnCloseHover glyph, pressed the same red at opacity 0.85 (the fill is a sibling of the glyph).
+                            -->
+                            <ControlTemplate TargetType="Button">
+                                <Grid Background="Transparent">
+                                    <Border x:Name="Bg" Background="Transparent" />
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" />
+                                </Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="controls:CaptionButtonState.IsWindowInactive" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                                    </Trigger>
+                                    <Trigger Property="controls:CaptionButtonState.IsHot" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                                    </Trigger>
+                                    <Trigger Property="controls:CaptionButtonState.IsPressed" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                                    </Trigger>
+                                    <MultiTrigger>
+                                        <MultiTrigger.Conditions>
+                                            <Condition Property="Tag" Value="Close" />
+                                            <Condition Property="controls:CaptionButtonState.IsHot" Value="True" />
+                                        </MultiTrigger.Conditions>
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.CloseHover}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Tnd.OnCloseHover}" />
+                                    </MultiTrigger>
+                                    <MultiTrigger>
+                                        <MultiTrigger.Conditions>
+                                            <Condition Property="Tag" Value="Close" />
+                                            <Condition Property="controls:CaptionButtonState.IsPressed" Value="True" />
+                                        </MultiTrigger.Conditions>
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Tnd.CloseHover}" />
+                                        <Setter TargetName="Bg" Property="Opacity" Value="0.85" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Tnd.OnCloseHover}" />
+                                    </MultiTrigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+                <!--
+                The app name: Text1 while the window is active, Text2 while it is inactive (the user's decision of 2026-11-14; Text3 is not used on
+                the chrome, where it fell to 3.87 on the light blue theme). The caption glyphs follow the same rule.
+                -->
+                <Style x:Key="TitleTextStyle" TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                    <Style.Triggers>
+                        <Trigger Property="controls:CaptionButtonState.IsWindowInactive" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Resources>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="12,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Image Source="pack://application:,,,/Assets/icon_32.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock x:Name="TitleText" Text="TND Finder" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource TitleTextStyle}" />
+                </StackPanel>
+                <Border x:Name="TitleGroupHost" Grid.Column="1">
+                    <views:GroupBar x:Name="GroupBarView" VerticalAlignment="Bottom" />
+                </Border>
+                <StackPanel x:Name="CaptionButtons" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button x:Name="MinimizeButton"
+                            Style="{StaticResource CaptionButtonStyle}"
+                            Content="&#xE921;"
+                            AutomationProperties.Name="最小化"
+                            Click="OnMinimizeClick" />
+                    <Button x:Name="MaximizeButton"
+                            Style="{StaticResource CaptionButtonStyle}"
+                            Content="&#xE922;"
+                            AutomationProperties.Name="最大化"
+                            Click="OnMaximizeClick" />
+                    <Button x:Name="CloseButton"
+                            Style="{StaticResource CaptionButtonStyle}"
+                            Tag="Close"
+                            Content="&#xE8BB;"
+                            AutomationProperties.Name="閉じる"
+                            Click="OnCloseClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- The group tabs under the OS title bar (appearance.customTitleBar false). MainWindow moves GroupBarView here. Same height and Chrome colour as the title bar. -->
+        <Border x:Name="ClassicGroupRow" Grid.Row="1" Height="40" Padding="8,0,0,0" Background="{DynamicResource Tnd.Chrome}" Visibility="Collapsed" />
+
+        <!-- Toolbar (always shown) with the drive bar to its right (Features.DriveBar). Task 20. The row is the surface colour, so the active group tab above joins it (feedback-1 Task 9). -->
+        <!-- SnapsToDevicePixels: the top edge meets the active group tab on a whole device pixel (no blended seam at 125 %). -->
+        <!--
+        IsHitTestVisibleInChrome (ui-refresh Task 3 fix 1): WindowChrome counts the caption band from below its top resize border, so with
+        CaptionHeight 40 the band reaches a few pixels into this row (measured: toolbar y 1 = HTCAPTION). Opting the row in as client keeps
+        every toolbar pixel clickable whatever the border width, DPI or maximized inset; the caption stays the title bar row.
+        -->
+        <!-- The translucent Stroke line at the bottom is drawn by the inner ToolBarEdge over the row's own Surface (a Border fills its
+             background only inside its frame; a single Border would put the line over the window's Base), like every other line in a surface. -->
+        <Border x:Name="ToolBarRow"
+                Grid.Row="2"
+                Height="44"
+                SnapsToDevicePixels="True"
+                UseLayoutRounding="True"
+                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                Background="{DynamicResource Tnd.Surface}">
+          <Border x:Name="ToolBarEdge"
+                  Padding="6,0,8,0"
+                  BorderThickness="0,0,0,1"
+                  BorderBrush="{DynamicResource Tnd.Stroke}">
+            <!-- Design 5.2: the toolbar buttons, a divider, the drives (and UNC-only roots), settings alone at the right end. -->
+            <DockPanel LastChildFill="True">
+                <views:ToolBarView x:Name="ToolBarEnd" DockPanel.Dock="Right" Region="End" DataContext="{Binding Toolbar}" />
+                <views:ToolBarView x:Name="ToolBar" DockPanel.Dock="Left" Region="Start" DataContext="{Binding Toolbar}" />
+                <Border x:Name="DriveBarDivider"
+                        DockPanel.Dock="Left"
+                        Width="1"
+                        Height="20"
+                        Margin="6,0,10,0"
+                        Background="{DynamicResource Tnd.Stroke}" />
+                <views:DriveBar x:Name="DriveBarView" DataContext="{Binding DriveBar}" />
+            </DockPanel>
+          </Border>
+        </Border>
+
+        <!-- Favorites bar (Features.FavoritesBar). Also the link sink of the shell drop host (IsOverFavoritesBar). Same surface as the toolbar row (feedback-1 Task 9). -->
+        <Border x:Name="FavoritesRow" Grid.Row="3" Height="28" Padding="6,0,6,2" Background="{DynamicResource Tnd.Surface}">
+            <views:FavoritesBar x:Name="FavoritesBarView" DataContext="{Binding Favorites}" />
+        </Border>
+
+        <Grid x:Name="Body" Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="TreeColumn" Width="256" MinWidth="0" />
+                <ColumnDefinition x:Name="TreeSplitterColumn" Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="200" />
+            </Grid.ColumnDefinitions>
+
+            <!--
+            Side pane (Task 20d): a small two-segment switch on top, then the folder tree (Task 19) or the favorites list (Tree.SideMode).
+            Width (Tree.Width, saved when the splitter drag ends) and Ctrl+B are shared by both. The list is also a link sink of the
+            shell drop host (MainWindow.IsOverFavoritesSink). The segments switch on mouse down (ClickMode Press), with no animation.
+            Design 5.3: Base background (not a card), inner padding 8 (the switch's margin here; the tree and the list keep their own 8 inside,
+            so the list stays a drop sink edge to edge). The switch is 26 high, two halves, only the selected half is Surface.
+            -->
+            <DockPanel x:Name="SidePane" Grid.Column="0" Background="{DynamicResource Tnd.Base}">
+                <Border x:Name="SideSwitch"
+                        DockPanel.Dock="Top"
+                        Height="26"
+                        Margin="8,8,8,6"
+                        Padding="1"
+                        CornerRadius="6"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource Tnd.Stroke}"
+                        Background="Transparent">
+                    <Border.Resources>
+                        <Style x:Key="SegmentStyle" TargetType="RadioButton">
+                            <Setter Property="Focusable" Value="False" />
+                            <Setter Property="ClickMode" Value="Press" />
+                            <Setter Property="GroupName" Value="SideMode" />
+                            <Setter Property="FontSize" Value="12" />
+                            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="RadioButton">
+                                        <Border x:Name="Seg"
+                                                CornerRadius="5"
+                                                BorderThickness="1"
+                                                BorderBrush="Transparent"
+                                                Background="Transparent">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Seg" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Seg" Property="Background" Value="{DynamicResource Tnd.Surface}" />
+                                                <Setter TargetName="Seg" Property="BorderBrush" Value="{DynamicResource Tnd.Stroke}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Border.Resources>
+                    <UniformGrid Rows="1">
+                        <RadioButton x:Name="TreeSegment"
+                                     Style="{StaticResource SegmentStyle}"
+                                     Content="ツリー"
+                                     AutomationProperties.Name="ツリー"
+                                     Checked="OnSideSegmentChecked" />
+                        <RadioButton x:Name="FavoritesSegment"
+                                     Style="{StaticResource SegmentStyle}"
+                                     Content="お気に入り"
+                                     AutomationProperties.Name="お気に入り"
+                                     Checked="OnSideSegmentChecked" />
+                    </UniformGrid>
+                </Border>
+                <Grid>
+                    <controls:FolderTree x:Name="FolderTreeView" Margin="8,0,8,8" DataContext="{Binding Tree}" />
+                    <controls:FavoritesList x:Name="FavoritesListView" DataContext="{Binding Favorites}" />
+                </Grid>
+            </DockPanel>
+            <GridSplitter x:Name="TreeSplitter"
+                          Grid.Column="1"
+                          Width="6"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch"
+                          ResizeBehavior="PreviousAndNext"
+                          ResizeDirection="Columns"
+                          Background="Transparent"
+                          Focusable="False"
+                          DragCompleted="OnTreeSplitterDragCompleted" />
+
+            <Grid x:Name="PaneArea" Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid.Resources>
+                    <BooleanToVisibilityConverter x:Key="StripVisibility" />
+                    <!--
+                    One part of the pane strip (spotlight, design 2026-11-27 5.4): number, the pane's active tab, (tab count). Only the title is trimmed.
+                    The active pane's part has the look of the selected tab in the active pane (AccentTint, AccentRing, Text1 SemiBold), on Surface.
+                    Never focusable; a press activates the pane (ActivateCommand, the same entry as Ctrl+1 to 6). Pressing the active part changes nothing.
+                    -->
+                    <DataTemplate x:Key="PaneStripPartTemplate">
+                        <Button x:Name="Part"
+                                Focusable="False"
+                                ClickMode="Press"
+                                Margin="2,1,2,0"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch"
+                                MinWidth="0"
+                                MinHeight="0"
+                                Command="{Binding ActivateCommand}"
+                                ToolTip="{Binding ActiveTab.Title}">
+                            <AutomationProperties.Name>
+                                <MultiBinding StringFormat="ペイン {0}、{1}、タブ {2} 個">
+                                    <Binding Path="Number" />
+                                    <Binding Path="ActiveTab.Title" />
+                                    <Binding Path="Tabs.Count" />
+                                </MultiBinding>
+                            </AutomationProperties.Name>
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border CornerRadius="6" Background="{DynamicResource Tnd.Surface}">
+                                        <Border x:Name="Look"
+                                                CornerRadius="6"
+                                                BorderThickness="1"
+                                                Padding="6,0"
+                                                BorderBrush="{DynamicResource Tnd.Stroke}"
+                                                Background="Transparent">
+                                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False" />
+                                        </Border>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Look" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                                        </Trigger>
+                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                            <Setter TargetName="Look" Property="Background" Value="{DynamicResource Tnd.AccentTint}" />
+                                            <Setter TargetName="Look" Property="BorderBrush" Value="{DynamicResource Tnd.AccentRing}" />
+                                        </DataTrigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <Grid TextElement.FontSize="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="PartNumber" Grid.Column="0" Margin="0,0,4,0" Text="{Binding Number}" Foreground="{DynamicResource Tnd.Text2}" />
+                                <TextBlock x:Name="PartTitle" Grid.Column="1" Text="{Binding ActiveTab.Title}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Tnd.Text2}" />
+                                <TextBlock x:Name="PartCount" Grid.Column="2" Margin="3,0,0,0" Text="{Binding Tabs.Count, StringFormat='({0})'}" Foreground="{DynamicResource Tnd.Text2}" />
+                            </Grid>
+                        </Button>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="PartNumber" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                                <Setter TargetName="PartTitle" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                                <Setter TargetName="PartCount" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                                <Setter TargetName="PartNumber" Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="PartTitle" Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="PartCount" Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </Grid.Resources>
+
+                <!-- The pane strip (spotlight): shown only by MainViewModel.ShowsPaneStrip (PaneSpotlight.ShowsStrip). Margin: set with the PaneGrid
+                     margin by ApplyTreeSettings (same left and right, 7 on top, none below; PaneGrid keeps its own 7 on top, so the parts sit 8 above the
+                     card's visible frame, the gap between panes). The parts are 1 in from each end (2 between neighbours plus the
+                     list's -1), so their edges line up with the cards' visible frames. Only the Visibility changes; PaneGrid is never re-parented. -->
+                <controls:PlainPeerItemsControl x:Name="PaneStrip"
+                                                Grid.Row="0"
+                                                Height="28"
+                                                Margin="0,7,7,0"
+                                                Focusable="False"
+                                                DataContext="{Binding ActiveGroup}"
+                                                Visibility="{Binding DataContext.ShowsPaneStrip, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource StripVisibility}}"
+                                                ItemsSource="{Binding Panes}"
+                                                ItemTemplate="{StaticResource PaneStripPartTemplate}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" Margin="-1,0" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </controls:PlainPeerItemsControl>
+
+                <!-- Margin: set by ApplyTreeSettings (MainWindow.PaneGridInset, 7 on the top, right and bottom, and on the left when the side pane is
+                     hidden). The card's visible frame then sits 8 in from them (its outer ring is the Base colour).
+                     Spotlight and ActiveItem are bound before ItemsSource on purpose: on a parent tab switch the new active pane arrives first and is
+                     ignored (not in the shown set yet), so the ItemsSource pass shows the right pane once (SplitGrid.OnShownInputChanged). -->
+                <controls:SplitGrid x:Name="PaneGrid"
+                                    Grid.Row="1"
+                                    Margin="0,7,7,7"
+                                    DataContext="{Binding ActiveGroup}"
+                                    Spotlight="{Binding DataContext.IsSpotlight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    ActiveItem="{Binding ActivePane}"
+                                    ItemsSource="{Binding Panes}"
+                                    LiveItems="{Binding DataContext.LivePanes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Layout="{Binding Layout}"
+                                    LayoutChanged="OnPaneLayoutChanged">
+                    <controls:SplitGrid.ItemTemplate>
+                        <DataTemplate>
+                            <views:PaneView />
+                        </DataTemplate>
+                    </controls:SplitGrid.ItemTemplate>
+                </controls:SplitGrid>
+            </Grid>
+        </Grid>
+
+        <!-- Status bar (Features.StatusBar). Task 20. -->
+        <views:StatusBarView x:Name="StatusBarRow" Grid.Row="5" DataContext="{Binding StatusBar}" />
+
+        <!-- The in-window overlay layer (feedback-3 H10): the new item box of the pane's plus button and the tabs list of "more" are shown here
+             instead of in a Popup (a separate window that never activates, so the IME drew its composition at the desktop's top left).
+             Last child over every row; no hit test while nothing is shown. -->
+        <!-- The lift layer for tab dragging (0.2.3 Task 11, design 5.3): the copy of the dragged tab follows the pointer here. Inside the window
+             (no Popup, no other window), over every row, never hit-testable, so the drop target hit test passes through the copy. -->
+        <controls:DragLiftLayer x:Name="LiftLayer" Grid.Row="0" Grid.RowSpan="6" />
+
+        <controls:OverlayHost x:Name="OverlayLayer" Grid.Row="0" Grid.RowSpan="6" />
+    </Grid>
+</Window>

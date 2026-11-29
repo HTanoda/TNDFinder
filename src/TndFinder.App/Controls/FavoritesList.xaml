@@ -1,0 +1,166 @@
+<UserControl x:Class="TndFinder.App.Controls.FavoritesList"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             x:Name="Root"
+             Focusable="False"
+             AllowDrop="False"
+             PreviewMouseLeftButtonDown="OnPreviewLeftDown"
+             PreviewMouseMove="OnPreviewMouseMove"
+             PreviewMouseLeftButtonUp="OnPreviewLeftUp"
+             MouseRightButtonUp="OnRightUp">
+    <!--
+    The favorites in the side pane (Task 20d). DataContext is the same FavoritesViewModel as the favorites bar: same items, same commands.
+    Click opens in the active tab, middle click opens a background tab, right click shows open in new tab / rename / remove,
+    a mouse drag (with capture, no OLE) reorders with an insertion line. Folder drops are not handled here: the window's shell drop host
+    treats this list as a link sink (MainWindow.IsOverFavoritesSink) and passes the paths to FavoritesViewModel.AddDroppedAsync.
+    No element here sets AllowDrop. No animations: the pressed fill shows on mouse down and goes on mouse up.
+    -->
+    <UserControl.Resources>
+        <controls:RenameOwnerConverter x:Key="RenameHere" />
+    </UserControl.Resources>
+
+    <!-- The background brush keeps the whole pane hit-testable so a drop anywhere on it counts as "add". -->
+    <Grid x:Name="Surface" Background="{DynamicResource Tnd.Base}">
+        <!-- Margin: the side pane's inner padding of 8 (design 5.3), kept inside this control so the whole pane stays a drop sink. -->
+        <ScrollViewer x:Name="Scroller"
+                      Focusable="False"
+                      Margin="8,0,8,8"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="ListSurface" Background="Transparent">
+                <ItemsControl x:Name="ItemsHost"
+                              ItemsSource="{Binding Items}"
+                              Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:FavoriteItemViewModel}">
+                            <!-- Same dimensions as the tree's rows (design 5.3): row height 28 (Compact 24), corner radius 5, hover Hover (translucent, so it shows on the Base pane too). -->
+                            <Border x:Name="ItemRoot"
+                                    Height="{Binding RowHeight, ElementName=Root}"
+                                    Padding="8,0,6,0"
+                                    CornerRadius="5"
+                                    Background="Transparent"
+                                    ToolTip="{Binding Path}">
+                                <Grid>
+                                    <Grid x:Name="ItemLabel" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Image x:Name="ItemIcon"
+                                               Source="{Binding Icon}"
+                                               Width="16"
+                                               Height="16"
+                                               VerticalAlignment="Center"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                        <!-- Same text size and family as the file list's names (ListText). -->
+                                        <TextBlock x:Name="ItemName"
+                                                   Grid.Column="1"
+                                                   FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                                                   FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                                                   Text="{Binding Name}"
+                                                   Margin="8,0,0,0"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                    <!-- AllowDrop must stay False: the shell drop host needs every WPF element to be AllowDrop=false, and TextBoxBase defaults to true. -->
+                                    <!-- Rename text uses ListText like the name it replaces. MinHeight keeps the height the box had with the 14 px theme font.
+                                         With the 13 px row text the centred box puts the text at the height of the name without a top margin
+                                         (the same vertical geometry as the file list's RenameBox, measured in the Task 7 harness scene list-rename). -->
+                                    <TextBox x:Name="RenameBox"
+                                             AllowDrop="False"
+                                             Margin="0"
+                                             MinHeight="20.62"
+                                             FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                                             FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                                             Padding="3,0"
+                                             VerticalAlignment="Center"
+                                             VerticalContentAlignment="Center"
+                                             Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                             IsVisibleChanged="OnRenameBoxVisibleChanged"
+                                             PreviewKeyDown="OnRenameBoxKeyDown"
+                                             LostKeyboardFocus="OnRenameBoxLostFocus">
+                                        <!-- Only the view that started the rename shows the box (the bar may show the same item). -->
+                                        <TextBox.Visibility>
+                                            <MultiBinding Converter="{StaticResource RenameHere}">
+                                                <Binding Path="IsRenaming" />
+                                                <Binding Path="RenameOwner" />
+                                                <Binding ElementName="Root" />
+                                            </MultiBinding>
+                                        </TextBox.Visibility>
+                                    </TextBox>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <Trigger SourceName="ItemRoot" Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                                </Trigger>
+                                <Trigger SourceName="ItemRoot" Property="controls:ListRow.ShowHover" Value="True">
+                                    <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                                </Trigger>
+                                <Trigger SourceName="ItemRoot" Property="controls:FavoritesList.IsPressed" Value="True">
+                                    <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                                </Trigger>
+                                <!-- Disconnected: Text3, Text2 while hovered (as disconnected tabs and drives; final review C, FC4). The list has no selection. -->
+                                <DataTrigger Binding="{Binding IsDown}" Value="True">
+                                    <Setter TargetName="ItemIcon" Property="Opacity" Value="0.45" />
+                                    <Setter TargetName="ItemName" Property="Foreground" Value="{DynamicResource Tnd.Text3}" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsDown}" Value="True" />
+                                        <Condition Binding="{Binding IsMouseOver, ElementName=ItemRoot}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="ItemName" Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                                </MultiDataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsDown}" Value="True" />
+                                        <Condition Binding="{Binding (controls:ListRow.ShowHover), ElementName=ItemRoot}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="ItemName" Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                                </MultiDataTrigger>
+                                <DataTrigger Value="True">
+                                    <DataTrigger.Binding>
+                                        <MultiBinding Converter="{StaticResource RenameHere}">
+                                            <Binding Path="IsRenaming" />
+                                            <Binding Path="RenameOwner" />
+                                            <Binding ElementName="Root" />
+                                        </MultiBinding>
+                                    </DataTrigger.Binding>
+                                    <Setter TargetName="ItemLabel" Property="Visibility" Value="Hidden" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Canvas IsHitTestVisible="False">
+                    <Rectangle x:Name="DropIndicator"
+                               Height="2"
+                               Visibility="Collapsed"
+                               Fill="{DynamicResource Tnd.Accent}" />
+                </Canvas>
+            </Grid>
+        </ScrollViewer>
+        <TextBlock x:Name="EmptyHint"
+                   Text="フォルダーをここへドロップするか、一覧の背景の右クリックで「お気に入りに追加」で追加できます"
+                   FontSize="12"
+                   Margin="16,4,16,0"
+                   VerticalAlignment="Top"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource Tnd.Text3}"
+                   IsHitTestVisible="False">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Items.Count}" Value="0">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+    </Grid>
+</UserControl>

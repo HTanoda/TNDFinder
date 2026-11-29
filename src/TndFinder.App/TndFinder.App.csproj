@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseWPF>true</UseWPF>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>TndFinder</AssemblyName>
+    <RootNamespace>TndFinder.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- Ship only the Japanese satellite resources (English is the neutral language inside the main assemblies). The other 12 cultures of the runtime and WPF are dead weight on the work PC. -->
+    <SatelliteResourceLanguages>ja;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Window icons load the same file as a pack resource; the title bar shows icon_32.png at 16x16. Both are made from the author's artwork (Assets\icon_1024.png) by tools\MakeIcons\make-icons.ps1, which only places the picture edge to edge in the canvas; nothing is recolored or redrawn. The other sizes are spares and the 1024 original; they are not shipped. -->
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\icon_32.png" />
+    <!-- Pictures of the help window (help menu 0.3.4). Made by the check harness scene help-shots and copied here by hand. Embedded in the main DLL. -->
+    <Resource Include="Assets\Help\*.png" />
+    <None Remove="Assets\icon_16.png;Assets\icon_20.png;Assets\icon_24.png;Assets\icon_48.png;Assets\icon_256.png;Assets\icon_1024.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- UseWPF removes System.IO from the implicit usings. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The MVVM source generators do not flow through the Core project reference. -->
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TndFinder.Core\TndFinder.Core.csproj" />
+    <ProjectReference Include="..\TndFinder.Storage\TndFinder.Storage.csproj" />
+    <ProjectReference Include="..\TndFinder.Shell\TndFinder.Shell.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,10 @@
+# build outputs
+bin/
+obj/
+dist/
+TestResults/
+*.user
+.vs/
+
+# runtime
+logs/

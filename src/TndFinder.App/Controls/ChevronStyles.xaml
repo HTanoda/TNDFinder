@@ -1,0 +1,18 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+    The expand mark (design 5.3 of the UI refresh, 0.2.5 design 4.3): a chevron of 10 in Text3, pointing right. One definition for the folder
+    tree's rows (FolderTree ExpanderStyle) and the file list's group headers (FileListView GroupHeaderTemplate). Each host turns it 90 degrees
+    while open with its own trigger (the tree from the ToggleButton's IsChecked, the list from GroupHeaderRow.Collapsed), so only the picture
+    is shared here. Centred where it is placed, rotating about its centre. No animation.
+    -->
+    <Style x:Key="Tnd.ExpandChevron" TargetType="TextBlock">
+        <Setter Property="Text" Value="&#xE76C;" />
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Foreground" Value="{DynamicResource Tnd.Text3}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    </Style>
+</ResourceDictionary>

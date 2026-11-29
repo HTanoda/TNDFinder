@@ -1,0 +1,266 @@
+<UserControl x:Class="TndFinder.App.Controls.FolderTree"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TndFinder.App.ViewModels"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             x:Name="Root"
+             AllowDrop="False">
+    <!-- DataContext = TreeViewModel. Drops are resolved by MainWindow.FolderAtPoint through the shell drop target on the window HWND, so nothing here sets AllowDrop. -->
+    <!-- Long names are not trimmed: the tree scrolls horizontally like the Tablacus left pane (HorizontalScrollBarVisibility Auto). -->
+    <!--
+    The tree is drawn as a flat list (feedback-3 H09, design 2026-11-13): TreeViewModel.Rows holds the visible rows from the top, each row is
+    indented by its depth. Every row has the same height (FolderTree.RowHeight), so a row's position is index x height and the virtualizing
+    panel never estimates. Virtualization stays on (Standard: a row container is never handed to another row); the horizontal extent follows the realized rows.
+    Mouse, keys and selection are FolderTree's own (the ListBox's own selection by click and keys is not used).
+    -->
+    <UserControl.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <!-- The new folder box's frame, edge, red text and button row: the same as the address row's plus box -->
+            <ResourceDictionary Source="NameBoxStyles.xaml" />
+            <!-- The expand mark's picture, shared with the file list's group headers -->
+            <ResourceDictionary Source="ChevronStyles.xaml" />
+        </ResourceDictionary.MergedDictionaries>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <controls:TreeIndentConverter x:Key="Indent" />
+
+        <!--
+        The expand mark (design 5.3): a chevron of 10 in Text3, turned 90 degrees while open. It stays a ToggleButton
+        (FolderTree.IsOnExpander walks up to a ToggleButton so a click on it does not navigate). Not focusable, no animation.
+        -->
+        <Style x:Key="ExpanderStyle" TargetType="ToggleButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="ClickMode" Value="Press" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent">
+                            <!-- The picture is the shared Tnd.ExpandChevron (ChevronStyles.xaml, also the file list's group headers). -->
+                            <TextBlock x:Name="Chevron" Style="{StaticResource Tnd.ExpandChevron}">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform Angle="0" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <RotateTransform Angle="90" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+        Row of the tree (design 5.3). The row container spans the list from its left edge; Header starts at the row's indent
+        (depth x 14, TreeIndentConverter), so a row's strip and its selection bar start at that indent and the bar stays just left of a deep row.
+        Header: the row (height FolderTree.RowHeight) with Strip (corner radius 5, to the right edge of the row), Ring (keyboard focus on an
+        unselected row), Bar (3 x 14, corner radius 2, 2 in from the strip like the file list's bar), Expander and Content (icon 16, 6, name).
+        Content is what a keyboard selection brings into view (the old TreeViewItem header): FolderTree.OnItemRequestBringIntoView.
+        States, later triggers win:
+          hover: Hover (translucent, so it shows on the Base side pane) on the header, or ListRow.ShowHover for the harness;
+          keyboard focus on an unselected row: a 1 px AccentRing inside the strip;
+          selected (the node's IsSelected): SelectedRow (AccentTint; Highlight in high contrast) and the bar, with or without keyboard focus.
+        The name colours are set on the header (ListRow.NameBrush / FadedBrush) and taken by the name.
+        -->
+        <ControlTemplate x:Key="TreeRowTemplate" TargetType="ListBoxItem">
+            <!-- The row height is the container's (TreeRowList sets it before the first measure), Header fills it. -->
+            <Grid x:Name="Header"
+                  Margin="{Binding Depth, Converter={StaticResource Indent}}"
+                  Background="Transparent"
+                  controls:ListRow.NameBrush="{DynamicResource Tnd.Text1}"
+                  controls:ListRow.FadedBrush="{DynamicResource Tnd.Text3}">
+                <Border x:Name="Strip" CornerRadius="5" Background="Transparent" SnapsToDevicePixels="True" />
+                <Border x:Name="Ring" CornerRadius="5" BorderThickness="1" BorderBrush="Transparent" SnapsToDevicePixels="True" />
+                <Border x:Name="Bar"
+                        Width="3"
+                        Height="14"
+                        Margin="2,0,0,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        CornerRadius="2"
+                        Background="{DynamicResource Tnd.Accent}"
+                        Visibility="Hidden" />
+                <StackPanel Orientation="Horizontal" Margin="6,0,8,0">
+                    <ToggleButton x:Name="Expander"
+                                  Style="{StaticResource ExpanderStyle}"
+                                  IsChecked="{Binding IsExpanded, Mode=TwoWay}" />
+                    <!-- Icon 16 and the 6 between icon and name are the file list's. Both are centred in the row height. -->
+                    <StackPanel x:Name="Content" Orientation="Horizontal" Margin="2,0,0,0">
+                        <Image x:Name="Icon"
+                               Width="16"
+                               Height="16"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Center"
+                               Source="{Binding Icon}"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        <!-- Same text size and family as the file list's names (ListText). Colour from the row (ListRow.NameBrush, inherited). -->
+                        <TextBlock x:Name="Label"
+                                   VerticalAlignment="Center"
+                                   FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                                   FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                                   Foreground="{Binding (controls:ListRow.NameBrush), RelativeSource={RelativeSource Self}}"
+                                   Text="{Binding Name}" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasChildren}" Value="False">
+                    <Setter TargetName="Expander" Property="Visibility" Value="Hidden" />
+                </DataTrigger>
+                <!-- Faded names (hidden folders, "more", loading; RowText.Faded, the user's rule of 2026-11-14): Text2 while hovered, Text1 while selected. -->
+                <Trigger SourceName="Header" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="Header" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <Trigger Property="controls:ListRow.ShowHover" Value="True">
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="Header" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Tnd.AccentRing}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <!-- The ring is only for an unselected row with keyboard focus -->
+                    <Setter TargetName="Ring" Property="BorderBrush" Value="Transparent" />
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.SelectedRow}" />
+                    <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Header" Property="controls:ListRow.NameBrush" Value="{DynamicResource Tnd.SelectedRowText}" />
+                    <Setter TargetName="Header" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.SelectedRowText}" />
+                </DataTrigger>
+                <!-- A hidden folder (TreeNodeViewModel.IsFaded): Text3, Text2 hovered, Text1 selected (ListRow.FadedBrush). The icon is not faded in the tree. -->
+                <DataTrigger Binding="{Binding IsFaded}" Value="True">
+                    <Setter TargetName="Label" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                </DataTrigger>
+                <!-- A disconnected root's rows: the same rule as faded names (Text3, Text2 hovered, Text1 selected; final review C, FC4),
+                     no longer Fluent's disabled brush (about 2.5:1). The icon stays dimmed. -->
+                <DataTrigger Binding="{Binding IsDown}" Value="True">
+                    <Setter TargetName="Label" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.45" />
+                </DataTrigger>
+                <!-- "More" and the loading placeholder: dimmed like a hidden folder (Text3; Text2 hovered, Text1 selected: these rows can be selected
+                     by a click or the arrow keys). -->
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:TreeNodeKind.More}">
+                    <Setter TargetName="Label" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                    <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:TreeNodeKind.Dummy}">
+                    <Setter TargetName="Label" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                    <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid>
+    <!--
+    The tree's new folder box (0.2.4 K02, design 5.2). Only its XAML home: FolderTree takes it out of this holder in the constructor and shows it
+    in the window's overlay layer (OverlayHost) under the right-clicked row, left-aligned, while a TreeNewFolderViewModel is open (DataContext set
+    only while shown). The same look as the address row's plus box without the kind choice: the name, the red text, OK and Cancel.
+    The overlay closes it on a press outside, a title bar press, deactivation and resize; the name box also closes it when focus leaves. No animation.
+    -->
+    <Decorator x:Name="NewFolderHolder" Visibility="Collapsed">
+        <Border x:Name="TreeNewFolderBox" Style="{StaticResource Tnd.NameBoxFrame}">
+          <Border x:Name="TreeNewFolderEdge" Style="{StaticResource Tnd.NameBoxEdge}">
+            <StackPanel>
+                <TextBox x:Name="TreeNewFolderNameBox"
+                         AllowDrop="False"
+                         FontSize="12"
+                         Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                         PreviewKeyDown="OnNewFolderPreviewKeyDown"
+                         LostKeyboardFocus="OnNewFolderLostFocus" />
+                <TextBlock x:Name="TreeNewFolderError"
+                           Style="{StaticResource Tnd.NameBoxError}"
+                           Text="{Binding Error}"
+                           Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}" />
+                <!-- Not focusable, no IsDefault / IsCancel: the same as the plus box (Enter and Esc are handled by the name box). -->
+                <StackPanel Style="{StaticResource Tnd.NameBoxButtons}">
+                    <Button x:Name="TreeNewFolderOkButton"
+                            Focusable="False"
+                            MinWidth="72"
+                            Content="OK"
+                            IsEnabled="{Binding IsIdle}"
+                            Click="OnNewFolderOkClick" />
+                    <Button x:Name="TreeNewFolderCancelButton"
+                            Focusable="False"
+                            MinWidth="72"
+                            Margin="8,0,0,0"
+                            Content="キャンセル"
+                            Click="OnNewFolderCancelClick" />
+                </StackPanel>
+            </StackPanel>
+          </Border>
+        </Border>
+    </Decorator>
+
+    <controls:TreeRowList x:Name="Tree"
+             ItemsSource="{Binding Rows}"
+             Background="{DynamicResource Tnd.Base}"
+             BorderThickness="0"
+             Padding="0"
+             AllowDrop="False"
+             FocusVisualStyle="{x:Null}"
+             SelectionMode="Single"
+             IsTextSearchEnabled="False"
+             VirtualizingPanel.IsVirtualizing="True"
+             VirtualizingPanel.VirtualizationMode="Standard"
+             VirtualizingPanel.ScrollUnit="Pixel"
+             ScrollViewer.CanContentScroll="True"
+             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+             ScrollViewer.VerticalScrollBarVisibility="Auto"
+             PreviewMouseLeftButtonUp="OnPreviewLeftUp"
+             PreviewMouseDown="OnPreviewMouseDown"
+             PreviewMouseUp="OnPreviewMouseUp"
+             PreviewMouseRightButtonUp="OnPreviewRightUp"
+             PreviewMouseWheel="OnPreviewMouseWheel"
+             PreviewKeyDown="OnPreviewKeyDown">
+        <!-- The same frame as the Fluent TreeView it replaces: a border of corner radius 4 around the scroll viewer, no padding. -->
+        <ListBox.Template>
+            <ControlTemplate TargetType="ListBox">
+                <Border x:Name="Border"
+                        CornerRadius="4"
+                        Padding="0"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        Background="{TemplateBinding Background}">
+                    <ScrollViewer x:Name="ItemsPresenterScrollViewer"
+                                  Focusable="False"
+                                  CanContentScroll="True"
+                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                  VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                        <ItemsPresenter Margin="{TemplateBinding Padding}" />
+                    </ScrollViewer>
+                </Border>
+            </ControlTemplate>
+        </ListBox.Template>
+        <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+                <Setter Property="OverridesDefaultStyle" Value="True" />
+                <Setter Property="AllowDrop" Value="False" />
+                <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template" Value="{StaticResource TreeRowTemplate}" />
+                <!-- Follow and mouse selection bring a row into view vertically only; a keyboard selection brings the icon and name into view (FolderTree.OnItemRequestBringIntoView). -->
+                <EventSetter Event="RequestBringIntoView" Handler="OnItemRequestBringIntoView" />
+            </Style>
+        </ListBox.ItemContainerStyle>
+    </controls:TreeRowList>
+    </Grid>
+</UserControl>

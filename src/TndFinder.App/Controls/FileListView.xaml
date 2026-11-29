@@ -1,0 +1,573 @@
+<UserControl x:Class="TndFinder.App.Controls.FileListView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             xmlns:theme="clr-namespace:TndFinder.Core.Theme;assembly=TndFinder.Core"
+             AllowDrop="False">
+    <!-- DataContext = FileListViewModel (the active tab's list). Drag and drop is handled by the shell drop target on the window HWND, so nothing here sets AllowDrop. -->
+    <UserControl.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <!-- The expand mark's picture (the group headers' chevron), shared with the folder tree's rows -->
+            <ResourceDictionary Source="ChevronStyles.xaml" />
+            <!-- The red reason text of the small name boxes (Tnd.NameBoxError), used by the rename warning below -->
+            <ResourceDictionary Source="NameBoxStyles.xaml" />
+        </ResourceDictionary.MergedDictionaries>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!--
+        Name cell (ui-refresh Task 7, design 5.8). Room for the accent bar of the selected row is left by the row template, not here: the
+        cells start 10 in from the row (RowTemplate, Cells) and every cell 6 into its column, so whichever column is first, its content starts
+        at 16, right of the bar (8 to 11). Text colours come from the row (ListRow.NameBrush / FadedBrush, set by the row template from the selection state).
+        A faded item (FileItemViewModel.IsFaded: name starts with ~$ or the hidden attribute) has its name in FadedBrush (Text3, Text2 on a
+        hovered row, Text1 on a selected row: the user's rule of 2026-11-14, RowText.Faded) and its icon at opacity 0.5.
+        A cut item (FileItemViewModel.IsCut, N01) looks the same: the four templates trigger on IsDimmed (IsFaded or IsCut), and the icon
+        opacity is DesignTokens.FadedIconOpacity.
+        -->
+        <DataTemplate x:Key="NameCellTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Image x:Name="NameIcon"
+                       Width="16"
+                       Height="16"
+                       Margin="0,0,6,0"
+                       VerticalAlignment="Center"
+                       Source="{Binding Icon}"
+                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                <!-- The reference size for list text (ListText): the folder tree and the favorites list use the same resource. -->
+                <TextBlock x:Name="NameText"
+                           Grid.Column="1"
+                           VerticalAlignment="Center"
+                           FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                           FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                           Foreground="{Binding (controls:ListRow.NameBrush), RelativeSource={RelativeSource Self}}"
+                           Text="{Binding Name}"
+                           controls:TrimTip.Enabled="True"
+                           TextTrimming="CharacterEllipsis" />
+                <!-- Rename text uses ListText too, so the text does not grow when renaming starts. MinHeight keeps the height the box had
+                     with the 14 px theme font (18.62 line + 2 border), so the box itself does not shrink. The Fluent template draws the text
+                     at the top of the box (VerticalContentAlignment is not applied). With the 13 px row text the centred box already puts
+                     the text where the name was (no top margin; the 12 px text needed -3.4), and the left margin of -6 moves the box so the
+                     text starts at the name's left edge. Measured in the Task 7 harness scene list-rename: left edge, top and bottom of the
+                     text within 0.5 px of the name, light and dark. -->
+                <TextBox x:Name="RenameBox"
+                         Grid.Column="1"
+                         Margin="-6,0,0,0"
+                         Padding="3,0"
+                         MinHeight="20.62"
+                         FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                         FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                         VerticalAlignment="Center"
+                         VerticalContentAlignment="Center"
+                         AllowDrop="False"
+                         Visibility="Collapsed"
+                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                    <Setter TargetName="NameIcon" Property="Opacity" Value="{x:Static theme:DesignTokens.FadedIconOpacity}" />
+                    <Setter TargetName="NameText" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="RenameBox" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="NameText" Property="Visibility" Value="Hidden" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Every text in the list states its size and family (ListText) so nothing depends on the TextBlock default, which changes with start-up order.
+             Date and size use tabular figures so the digits line up from row to row. -->
+        <DataTemplate x:Key="ModifiedCellTemplate">
+            <TextBlock Text="{Binding ModifiedText}"
+                       FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                       FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                       Foreground="{Binding (controls:ListRow.DetailBrush), RelativeSource={RelativeSource Self}}"
+                       Typography.NumeralAlignment="Tabular"
+                       controls:TrimTip.Enabled="True"
+                       TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="TypeCellTemplate">
+            <TextBlock Text="{Binding TypeText}"
+                       FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                       FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                       Foreground="{Binding (controls:ListRow.DetailBrush), RelativeSource={RelativeSource Self}}"
+                       controls:TrimTip.Enabled="True"
+                       TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="SizeCellTemplate">
+            <TextBlock HorizontalAlignment="Right"
+                       Text="{Binding SizeText}"
+                       FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                       FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                       Foreground="{Binding (controls:ListRow.DetailBrush), RelativeSource={RelativeSource Self}}"
+                       controls:TrimTip.Enabled="True"
+                       Typography.NumeralAlignment="Tabular" />
+        </DataTemplate>
+
+        <!-- Icons / SmallIcons: icon and name (phase 1 uses the 16 px shell icon). Same colours and fade rule as the details rows (IsDimmed: faded or cut). -->
+        <DataTemplate x:Key="IconTileTemplate">
+            <StackPanel Width="96" Margin="2,4">
+                <Image x:Name="TileIcon" Width="32" Height="32" HorizontalAlignment="Center" Source="{Binding Icon}" />
+                <TextBlock x:Name="TileName"
+                           Margin="0,4,0,0"
+                           FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                           FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                           Foreground="{Binding (controls:ListRow.NameBrush), RelativeSource={RelativeSource Self}}"
+                           HorizontalAlignment="Center"
+                           Text="{Binding Name}"
+                           TextAlignment="Center"
+                           controls:TrimTip.Enabled="True"
+                           TextTrimming="CharacterEllipsis"
+                           TextWrapping="Wrap"
+                           MaxHeight="36" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                    <Setter TargetName="TileIcon" Property="Opacity" Value="{x:Static theme:DesignTokens.FadedIconOpacity}" />
+                    <Setter TargetName="TileName" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="SmallIconTemplate">
+            <StackPanel Width="220" Orientation="Horizontal">
+                <Image x:Name="TileIcon" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" Source="{Binding Icon}" />
+                <TextBlock x:Name="TileName"
+                           VerticalAlignment="Center"
+                           FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                           FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                           Foreground="{Binding (controls:ListRow.NameBrush), RelativeSource={RelativeSource Self}}"
+                           Text="{Binding Name}"
+                           controls:TrimTip.Enabled="True"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="194" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                    <Setter TargetName="TileIcon" Property="Opacity" Value="{x:Static theme:DesignTokens.FadedIconOpacity}" />
+                    <Setter TargetName="TileName" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="TileTemplate">
+            <Grid Width="260" Margin="2,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Image x:Name="TileIcon" Width="32" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" Source="{Binding Icon}" />
+                <!-- TextElement on the panel: the three lines inherit ListText. -->
+                <StackPanel Grid.Column="1"
+                            VerticalAlignment="Center"
+                            TextElement.FontSize="{DynamicResource {x:Static controls:ListText.FontSizeKey}}"
+                            TextElement.FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}">
+                    <TextBlock x:Name="TileName"
+                               Text="{Binding Name}"
+                               Foreground="{Binding (controls:ListRow.NameBrush), RelativeSource={RelativeSource Self}}"
+                               controls:TrimTip.Enabled="True"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding TypeText}" Foreground="{Binding (controls:ListRow.DetailBrush), RelativeSource={RelativeSource Self}}" controls:TrimTip.Enabled="True" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding SizeText}" Foreground="{Binding (controls:ListRow.DetailBrush), RelativeSource={RelativeSource Self}}" Typography.NumeralAlignment="Tabular" />
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                    <Setter TargetName="TileIcon" Property="Opacity" Value="{x:Static theme:DesignTokens.FadedIconOpacity}" />
+                    <Setter TargetName="TileName" Property="Foreground" Value="{Binding (controls:ListRow.FadedBrush), RelativeSource={RelativeSource Self}}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!--
+        Row of the details and list views (design 5.8). The whole row is hit-testable (RowRoot is transparent, so a click right of the last
+        column still lands on the ListViewItem: FileListView.ItemAt walks up to it). Strip: the visible band, 6 px in from both sides,
+        corner radius 5. States, later triggers win:
+          hover: Hover (IsMouseOver, or ListRow.ShowHover for the harness);
+          keyboard focus on an unselected row: a 1 px AccentRing inside the strip;
+          selected in the active pane: SelectedRow (AccentTint; Highlight in high contrast) and the accent bar (3 x 14, corner radius 2);
+          selected in an inactive pane: Subtle, no bar (in high contrast a WindowText ring, since Subtle is Window there).
+        The three text colours of the cells are set here (ListRow.*Brush) and inherited by the cell templates.
+        -->
+        <ControlTemplate x:Key="RowTemplate" TargetType="ListViewItem">
+            <Grid x:Name="RowRoot"
+                  Background="Transparent"
+                  controls:ListRow.NameBrush="{DynamicResource Tnd.Text1}"
+                  controls:ListRow.DetailBrush="{DynamicResource Tnd.Text2}"
+                  controls:ListRow.FadedBrush="{DynamicResource Tnd.Text3}">
+                <Border x:Name="Strip" Margin="6,0" CornerRadius="5" Background="Transparent" SnapsToDevicePixels="True" />
+                <Border x:Name="Ring" Margin="6,0" CornerRadius="5" BorderThickness="1" BorderBrush="Transparent" SnapsToDevicePixels="True" />
+                <Border x:Name="AccentBar"
+                        Width="3"
+                        Height="14"
+                        Margin="8,0,0,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        CornerRadius="2"
+                        Background="{DynamicResource Tnd.Accent}"
+                        Visibility="Collapsed" />
+                <!-- The cells start 10 in from the row (FileListView.CellInset; the header row is moved by the same amount), so the first
+                     column's content, whichever column the user put first, starts at 10 + 6 = 16, right of the accent bar (8 to 11). -->
+                <GridViewRowPresenter x:Name="Cells"
+                                      Margin="10,0,0,0"
+                                      Columns="{TemplateBinding GridView.ColumnCollection}"
+                                      Content="{TemplateBinding Content}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Grid>
+            <!-- Faded text (RowText.Faded, the user's rule of 2026-11-14): Text3, Text2 while hovered, Text1 while selected (the selection triggers come later and win). -->
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <Trigger Property="controls:ListRow.ShowHover" Value="True">
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsKeyboardFocused" Value="True" />
+                        <Condition Property="IsSelected" Value="False" />
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Tnd.AccentRing}" />
+                </MultiTrigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsSelected" Value="True" />
+                        <Condition Property="controls:ListRow.IsPaneActive" Value="True" />
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.SelectedRow}" />
+                    <Setter TargetName="AccentBar" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.NameBrush" Value="{DynamicResource Tnd.SelectedRowText}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.DetailBrush" Value="{DynamicResource Tnd.SelectedRowText2}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.SelectedRowText}" />
+                </MultiTrigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsSelected" Value="True" />
+                        <Condition Property="controls:ListRow.IsPaneActive" Value="False" />
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Subtle}" />
+                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Tnd.InactiveSelectionRing}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text1}" />
+                </MultiTrigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <!--
+        Group-header row (0.2.4 K03, design 3.3): one row of the list (FileListViewModel.Rows), as high as an item row (the style sets
+        Height = FileListView.RowHeight in the details and list views), across all columns (no cells). The container is not focusable and
+        not hit-testable (FileListView.GroupHeaderTrigger, a trigger in the one container style), so a press, right click, drop or marquee start on it falls through to the list ground
+        and takes the "no row there" path. No hover, focus or selection look (no Strip, Ring or AccentBar).
+        Title: UI text size (12, the size of column headers and other labels in the list) at weight 600, Text2. Count: the same size, Text3,
+        tabular figures, 8 to the right of the title.
+        Chevron (0.2.5 design 4.3): the tree's expand mark (Tnd.ExpandChevron, ChevronStyles.xaml) in a box of FileListView.HeaderChevronBox (16)
+        left of the title, pointing down (90 degrees) while the group is open and right while it is collapsed (GroupHeaderRow.Collapsed, a
+        template trigger: re-evaluated when a recycled container gets another row). Hidden, keeping its room, when the group cannot collapse
+        (GroupHeaderRow.CanCollapse false: filtering), so the title does not move. The press on it is found from positions (FileListView.HeaderAt),
+        the container stays out of hit testing.
+        The content is placed by the container's Padding (FileListView.GroupHeaderTrigger): in the details and list views the chevron box fills
+        the 16 left of the title, so the title still starts 16 from the row's left edge, where the item rows' first column content starts
+        (CellInset 10 + cell padding 6), as in 0.2.4; in the icon, small icon and tile views (Task 7) the header is as wide as the wrap panel,
+        36 high, the content sits in its lower 28 (8 of space above, so a header reads as the start of the group below it), the chevron box
+        starts 8 from the left edge, where a tile's icon starts, and the title follows it (24). Bottom line: 1 px Stroke, 6 in from both sides like the row band.
+        -->
+        <ControlTemplate x:Key="GroupHeaderTemplate" TargetType="ListViewItem">
+            <Grid x:Name="HeaderRoot" Background="Transparent">
+                <StackPanel Margin="{TemplateBinding Padding}"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            TextElement.FontSize="{DynamicResource {x:Static controls:ListText.UiFontSizeKey}}"
+                            TextElement.FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}">
+                    <Border x:Name="HeaderChevronBox" Width="{x:Static controls:FileListView.HeaderChevronBox}" Background="Transparent">
+                        <TextBlock x:Name="HeaderChevron" Style="{StaticResource Tnd.ExpandChevron}">
+                            <TextBlock.RenderTransform>
+                                <RotateTransform Angle="90" />
+                            </TextBlock.RenderTransform>
+                        </TextBlock>
+                    </Border>
+                    <TextBlock x:Name="HeaderTitle"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Tnd.Text2}"
+                               Text="{Binding Title}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="HeaderCount"
+                               Margin="8,0,0,0"
+                               Foreground="{DynamicResource Tnd.Text3}"
+                               Typography.NumeralAlignment="Tabular"
+                               Text="{Binding Count}" />
+                </StackPanel>
+                <Border x:Name="HeaderLine"
+                        Height="1"
+                        Margin="6,0"
+                        VerticalAlignment="Bottom"
+                        Background="{DynamicResource Tnd.Stroke}"
+                        SnapsToDevicePixels="True" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <DataTrigger Binding="{Binding Collapsed}" Value="True">
+                    <Setter TargetName="HeaderChevron" Property="RenderTransform">
+                        <Setter.Value>
+                            <RotateTransform Angle="0" />
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding CanCollapse}" Value="False">
+                    <Setter TargetName="HeaderChevron" Property="Visibility" Value="Hidden" />
+                </DataTrigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <!-- Item of the icon, small icon and tile views: the same colours as the rows (no accent bar). -->
+        <ControlTemplate x:Key="TileItemTemplate" TargetType="ListViewItem">
+            <Grid x:Name="RowRoot"
+                  Margin="2"
+                  Background="Transparent"
+                  controls:ListRow.NameBrush="{DynamicResource Tnd.Text1}"
+                  controls:ListRow.DetailBrush="{DynamicResource Tnd.Text2}"
+                  controls:ListRow.FadedBrush="{DynamicResource Tnd.Text3}">
+                <Border x:Name="Strip" CornerRadius="5" Background="Transparent" SnapsToDevicePixels="True" />
+                <Border x:Name="Ring" CornerRadius="5" BorderThickness="1" BorderBrush="Transparent" SnapsToDevicePixels="True" />
+                <ContentPresenter Margin="4,2" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <Trigger Property="controls:ListRow.ShowHover" Value="True">
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsKeyboardFocused" Value="True" />
+                        <Condition Property="IsSelected" Value="False" />
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Tnd.AccentRing}" />
+                </MultiTrigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsSelected" Value="True" />
+                        <Condition Property="controls:ListRow.IsPaneActive" Value="True" />
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.SelectedRow}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.NameBrush" Value="{DynamicResource Tnd.SelectedRowText}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.DetailBrush" Value="{DynamicResource Tnd.SelectedRowText2}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.SelectedRowText}" />
+                </MultiTrigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsSelected" Value="True" />
+                        <Condition Property="controls:ListRow.IsPaneActive" Value="False" />
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Strip" Property="Background" Value="{DynamicResource Tnd.Subtle}" />
+                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Tnd.InactiveSelectionRing}" />
+                    <Setter TargetName="RowRoot" Property="controls:ListRow.FadedBrush" Value="{DynamicResource Tnd.Text1}" />
+                </MultiTrigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <!--
+        Column header (design 5.8): 28 high, 12 px Text3, Text2 while hovered (the sorted column Text1 with a small triangle, FileListView.UpdateHeaders),
+        no line between columns and no band. PART_HeaderGripper keeps drag-resize. The 1 px Stroke lines above and below are not drawn
+        by the headers but by HeaderLines over the whole width of the list: the header row is moved 10 to the right (FileListView.CellInset,
+        to line up with the cells) and the lines must also run over that gap.
+        -->
+        <Style x:Key="ColumnHeaderStyle" TargetType="GridViewColumnHeader">
+            <Setter Property="Foreground" Value="{DynamicResource Tnd.Text3}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontFamily" Value="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}" />
+            <Setter Property="AllowDrop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridViewColumnHeader">
+                        <!-- Transparent root: the whole 28 high header stays hit-testable (the fill below stops 1 short of the edges; without a
+                             background on the root, a press on the top or bottom 1 DIP fell through to the list and cleared the selection). -->
+                        <Grid Background="Transparent">
+                            <!-- Margin 0,1: the hover and pressed fills stop inside HeaderLines' 1 px lines above and below, so the translucent
+                                 Stroke line is never drawn over a translucent fill (the line would turn darker over the hovered header). -->
+                            <Border x:Name="HeaderBackground" Margin="0,1" Background="{TemplateBinding Background}">
+                                <!-- The content stays a plain string (drag to reorder is unchanged); the template only draws it as a TextBlock that
+                                     shows its full text on hover when the column is too narrow (TrimTip). -->
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="Center"
+                                                  RecognizesAccessKey="False">
+                                    <ContentPresenter.ContentTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" controls:TrimTip.Enabled="True" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ContentPresenter.ContentTemplate>
+                                </ContentPresenter>
+                            </Border>
+                            <Thumb x:Name="PART_HeaderGripper"
+                                   Width="8"
+                                   Margin="0,0,-4,0"
+                                   HorizontalAlignment="Right"
+                                   Cursor="SizeWE">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border Background="Transparent" />
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HeaderBackground" Property="Background" Value="{DynamicResource Tnd.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="HeaderBackground" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <!-- The padding header (right of the last column) does not light up on hover. -->
+                            <Trigger Property="Role" Value="Padding">
+                                <Setter TargetName="HeaderBackground" Property="Background" Value="Transparent" />
+                                <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="Role" Value="Floating">
+                                <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <!-- Hovered header: Text2 (the user's answer of 2026-11-14, as for hovered rows). The sorted column sets Text1 locally (UpdateHeaders),
+                 which wins over these style triggers, so it stays Text1. ListRow.ShowHover is the harness's stand-in for the mouse. -->
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+                <Trigger Property="controls:ListRow.ShowHover" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <ItemsPanelTemplate x:Key="StackItemsPanel">
+            <VirtualizingStackPanel IsVirtualizing="True" VirtualizationMode="Recycling" />
+        </ItemsPanelTemplate>
+
+        <!-- Not virtualized (WPF has no virtualizing wrap panel). Details is the default and the mode the user uses. -->
+        <ItemsPanelTemplate x:Key="WrapItemsPanel">
+            <WrapPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ResourceDictionary>
+    </UserControl.Resources>
+
+    <DockPanel LastChildFill="True">
+        <!-- Banner: disconnected / not found / failed. -->
+        <Border x:Name="BannerBar"
+                DockPanel.Dock="Top"
+                Padding="10,6"
+                Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                BorderBrush="{DynamicResource Tnd.Stroke}"
+                BorderThickness="0,0,0,1">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Visible" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Banner}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            Visibility="{Binding ShowNotFoundActions, Converter={StaticResource BoolToVisibility}}">
+                    <Button x:Name="ParentButton" Margin="8,0,0,0" Padding="10,2" Content="親フォルダへ" Click="OnParentClick" />
+                    <Button x:Name="HistoryButton" Margin="6,0,0,0" Padding="10,2" Content="履歴から選ぶ" Click="OnHistoryClick" />
+                </StackPanel>
+                <TextBlock VerticalAlignment="Center"
+                           FontSize="{DynamicResource {x:Static controls:ListText.UiFontSizeKey}}"
+                           FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                           Text="{Binding Banner}"
+                           TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <!-- The filter box is no longer a row of the list: ui-refresh Task 6 moved it into the address row (FilterField, hosted by PaneView). -->
+        <Grid>
+            <ListView x:Name="List"
+                      AllowDrop="False"
+                      BorderThickness="0"
+                      Background="Transparent"
+                      ItemsSource="{Binding Rows}"
+                      SelectionMode="Extended"
+                      IsTextSearchEnabled="True"
+                      TextSearch.TextPath="Name"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingPanel.ScrollUnit="Pixel"
+                      VirtualizingPanel.CacheLengthUnit="Page"
+                      VirtualizingPanel.CacheLength="1,1"
+                      ScrollViewer.IsDeferredScrollingEnabled="False"
+                      ScrollViewer.CanContentScroll="True"
+                      SelectionChanged="OnSelectionChanged"
+                      PreviewKeyDown="OnListKeyDown"
+                      PreviewMouseLeftButtonDown="OnListPreviewLeftDown"
+                      PreviewMouseLeftButtonUp="OnListPreviewLeftUp"
+                      PreviewMouseMove="OnListPreviewMouseMove"
+                      PreviewMouseDown="OnListPreviewMouseDown"
+                      PreviewMouseRightButtonDown="OnListPreviewRightDown"
+                      MouseRightButtonUp="OnListRightUp"
+                      MouseDoubleClick="OnListDoubleClick"
+                      ScrollViewer.ScrollChanged="OnScrollChanged" />
+            <!-- The header row's lines above and below (details view only, FileListView.ApplyMode), over the whole width including the 10 px
+                 left of the moved header row and the part right of the last column. Drawn over the list, not hit-testable. -->
+            <Border x:Name="HeaderLines"
+                    Height="28"
+                    VerticalAlignment="Top"
+                    BorderThickness="0,1,0,1"
+                    BorderBrush="{DynamicResource Tnd.Stroke}"
+                    SnapsToDevicePixels="True"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed" />
+            <!-- Marquee selection (ui-refresh Task 10, design 5.10): a 1 px border (Tnd.MarqueeBorder: Accent, HighlightText in high contrast)
+                 and Accent at 0.2 inside, drawn over the list and clipped to its viewport (below the column header, inside the scroll bars).
+                 Not hit-testable; FileListView places the rectangle. -->
+            <controls:MarqueeLayer x:Name="Marquee"
+                                   IsHitTestVisible="False"
+                                   Brush="{DynamicResource Tnd.Accent}"
+                                   BorderBrush="{DynamicResource Tnd.MarqueeBorder}" />
+            <!-- The warning next to the rename box (0.2.5 trial, 2026-11-20): shown when a character a file name cannot have was typed or pasted
+                 (the character does not go in), or when Enter was pressed on a name the rules reject. Same frame as the small name boxes
+                 (Surface, with the translucent Stroke edge drawn by the inner border over it) and the same red text as their reason line.
+                 Drawn inside the list, over the rows and clipped to the list, not as a Popup or ToolTip: those are separate top-level windows.
+                 Not hit-testable and never focused; FileListView places it under the box (above it when there is no room below). -->
+            <Canvas x:Name="RenameWarningLayer" IsHitTestVisible="False" ClipToBounds="True">
+                <Border x:Name="RenameWarning"
+                        Visibility="Collapsed"
+                        MaxWidth="320"
+                        Background="{DynamicResource Tnd.Surface}"
+                        UseLayoutRounding="True">
+                    <Border BorderBrush="{DynamicResource Tnd.Stroke}" BorderThickness="1" Padding="8,5">
+                        <TextBlock x:Name="RenameWarningText"
+                                   Style="{StaticResource Tnd.NameBoxError}"
+                                   Margin="0"
+                                   FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}" />
+                    </Border>
+                </Border>
+            </Canvas>
+            <TextBlock HorizontalAlignment="Center"
+                       VerticalAlignment="Top"
+                       Margin="0,48,0,0"
+                       FontSize="{DynamicResource {x:Static controls:ListText.UiFontSizeKey}}"
+                       FontFamily="{DynamicResource {x:Static controls:ListText.FontFamilyKey}}"
+                       IsHitTestVisible="False"
+                       Text="{Binding PlaceholderText}"
+                       Foreground="{DynamicResource Tnd.Text3}" />
+        </Grid>
+    </DockPanel>
+</UserControl>

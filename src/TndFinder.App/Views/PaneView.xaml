@@ -1,0 +1,109 @@
+<UserControl x:Class="TndFinder.App.Views.PaneView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:TndFinder.App.Controls"
+             PreviewMouseDown="OnPreviewMouseDown">
+    <!--
+    ui-refresh Task 5 (design 5.5): one card per pane, Surface with 8 px corners, holding from the top the tab strip (TabStrip), the address
+    row (BreadcrumbBar) and the list (FileListView). Inactive panes are not dimmed: the active pane is told apart by its edge and by the
+    colour of its selected tab only.
+    The edge is two rings. Inactive: outer = Tnd.Base (the colour of the body around the card, so it does not show), inner = Tnd.Stroke
+    (the visible 1 px frame). Active: both rings Tnd.Accent (the 2 px accent edge, one pixel further out than the frame). The geometry is
+    the same in both states, so the content never moves when the pane becomes active. The rings' thickness is set in code in whole device
+    pixels (PaneView.UpdateEdge, from Core CardEdgeMath.EdgePx, on load and on a DPI change): 1 + 1 at 100 % and 125 %, 1 + 2 at 150 %,
+    2 + 2 at 175 %. The pane has no margin of its own: the gap between panes is the SplitGrid splitter and the inset from the window edges
+    is the PaneGrid margin (MainWindow).
+    -->
+    <!-- SnapsToDevicePixels: the split ratios put the card on fractional coordinates; snap the edge to whole device pixels (no blurred line
+         at 125 %). No UseLayoutRounding on the card or its ancestors: the ring thicknesses are already whole device pixels, and a second
+         rounding can move one ring by a pixel. -->
+    <Border x:Name="Card"
+            SnapsToDevicePixels="True"
+            BorderThickness="1"
+            CornerRadius="8"
+            Background="{DynamicResource Tnd.Surface}">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Base}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                        <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Accent}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <Border x:Name="CardEdge" SnapsToDevicePixels="True" BorderThickness="1" CornerRadius="7">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Stroke}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Accent}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <!-- Clip the content to the rounded card (the list and the address bar paint square backgrounds). -->
+            <Border x:Name="CardContent" SizeChanged="OnCardContentSizeChanged">
+                <Grid>
+                <DockPanel LastChildFill="True">
+                    <controls:TabStrip x:Name="TabBar"
+                                       DockPanel.Dock="Top"
+                                       FocusListRequested="OnTabStripFocusListRequested"
+                                       FocusListLogicalRequested="OnFocusListLogicalRequested" />
+                    <!-- The address row (ui-refresh Task 6, design 5.7): the breadcrumb bar takes the width, the filter box sits at the right end.
+                         Two DataContexts side by side: the bar binds to the active tab's breadcrumb, the filter box to the active tab's list.
+                         A row narrower than FilterNarrowBelow makes the filter box short (PaneView.OnAddressRowSizeChanged). -->
+                    <Grid x:Name="AddressRow" DockPanel.Dock="Top" SizeChanged="OnAddressRowSizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <controls:BreadcrumbBar x:Name="Breadcrumb"
+                                                DataContext="{Binding ActiveTab.Breadcrumb}"
+                                                FocusListRequested="OnBreadcrumbFocusListRequested"
+                                                FocusListActivationRequested="OnTabStripFocusListRequested"
+                                                FocusListLogicalRequested="OnFocusListLogicalRequested" />
+                        <controls:FilterField x:Name="Filter"
+                                              Grid.Column="1"
+                                              DataContext="{Binding ActiveTab.List}"
+                                              FocusListRequested="OnBreadcrumbFocusListRequested" />
+                    </Grid>
+                    <!-- ListRow.IsPaneActive: the selected rows look different in an active and an inactive pane (design 5.8). It is the
+                         pane's IsActive (the same source as the card edge and the tab strip), read through the card because the list's own
+                         DataContext is the active tab's list. -->
+                    <controls:FileListView x:Name="FileList"
+                                           DataContext="{Binding ActiveTab.List}"
+                                           controls:ListRow.IsPaneActive="{Binding DataContext.IsActive, ElementName=Card}" />
+                </DockPanel>
+                <!-- 0.2.3 Task 12 (design 5.3 step 3): while a child tab is dragged over this pane's address row or list, releasing it moves the
+                     tab to the end of this pane (PaneViewModel.IsTabDropTarget, set and cleared only by the dragging TabStrip). The cue is a 2 px
+                     Tnd.Accent frame inside the card plus a pale Tnd.AccentTint wash, so it differs from the active pane's own accent edge.
+                     It is drawn over the content (the last child of the Grid), takes no layout space and no hits, so nothing moves under it
+                     and the drop test (a hit test of the window) passes through it. The wash is hidden in high contrast (PaneView code), where
+                     AccentTint is the opaque Window colour and would cover the list; the frame (Highlight there) is then the only cue.
+                     The lift copy is drawn above it by the window's LiftLayer. -->
+                <Border x:Name="DropTargetFrame"
+                        IsHitTestVisible="False"
+                        Focusable="False"
+                        BorderThickness="2"
+                        CornerRadius="6"
+                        BorderBrush="{DynamicResource Tnd.Accent}"
+                        IsVisibleChanged="OnDropTargetFrameVisibleChanged">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsTabDropTarget}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Border x:Name="DropTargetWash" IsHitTestVisible="False" CornerRadius="4" Background="{DynamicResource Tnd.AccentTint}" />
+                </Border>
+                </Grid>
+            </Border>
+        </Border>
+    </Border>
+</UserControl>
