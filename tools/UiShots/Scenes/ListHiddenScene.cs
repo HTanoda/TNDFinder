@@ -179,13 +179,12 @@ internal sealed class ListHiddenScene : IScene
             Isolation.Check(settings.List.ShowHidden && vm.Items.Count == rootAll && saves == 2,
                 $"(d) 右クリックの「{HiddenToggleText}」を押すと表示 (設定 {settings.List.ShowHidden}、Items {vm.Items.Count}、保存の頼み {saves} 回)");
 
-            // ---- 設定画面の項目 (「外観」の「密度」の次)。変えるとその場で一覧に反映する ----
+            // ---- 設定画面の項目 (「一覧」の先頭。0.7.1 で「外観」から移した)。変えるとその場で一覧に反映する ----
             settingsVm = BackgroundChecks.SettingsViewModel(context, main, context.Window);
-            var appearance = settingsVm.Category("外観").Items.ToList();
-            var density = appearance.FindIndex(i => i.Label == "密度");
-            var toggle = appearance.OfType<ToggleItem>().FirstOrDefault(i => i.Label == SettingLabel);
-            Isolation.Check(toggle is not null && density >= 0 && appearance.IndexOf(toggle) == density + 1 && toggle.Note == SettingNote && toggle.Value,
-                $"設定画面: 「外観」の「密度」の次に「{SettingLabel}」(位置 {(toggle is null ? -1 : appearance.IndexOf(toggle))}、密度 {density}、注記 {(toggle?.Note == SettingNote ? "一致" : "不一致")}、値 {toggle?.Value})");
+            var listPage = settingsVm.Category("一覧").Items.ToList();
+            var toggle = listPage.OfType<ToggleItem>().FirstOrDefault(i => i.Label == SettingLabel);
+            Isolation.Check(toggle is not null && listPage.IndexOf(toggle) == 0 && toggle.Note == SettingNote && toggle.Value,
+                $"設定画面: 「一覧」の先頭に「{SettingLabel}」(位置 {(toggle is null ? -1 : listPage.IndexOf(toggle))}、注記 {(toggle?.Note == SettingNote ? "一致" : "不一致")}、値 {toggle?.Value})");
             if (toggle is not null)
             {
                 toggle.Value = false;

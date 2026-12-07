@@ -72,6 +72,18 @@ public sealed class PortableBundleTests : DbTestBase
     }
 
     [Fact]
+    public void Bundle_Carries_PaneAddressRows()
+    {
+        var s = SampleSettings();
+        s.Features.PaneAddressRows = !new FeatureSettings().PaneAddressRows;
+
+        PortableBundle.Export(ZipPath, SampleWorkspace(), s, SampleKeymap(), SampleMemory(), "0.1.0");
+        var (_, s2, _, _) = PortableBundle.Import(ZipPath, Array.Empty<(string, string)>());
+
+        Assert.Equal(s.Features.PaneAddressRows, s2.Features.PaneAddressRows);
+    }
+
+    [Fact]
     public void Bundle_ExportImport_KeepsGroupBy()
     {
         var w = SampleWorkspace();

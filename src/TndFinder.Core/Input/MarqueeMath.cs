@@ -96,6 +96,18 @@ public static class MarqueeMath
         return inNameColumn && !onNameContent;
     }
 
+    /// <summary>詳細表示で、名前が短くても「名前の上」と数える幅 (名前の列の左から。アイコンを含む。DIP。0.8.1 の試用の V01、作者の答え「200」)。</summary>
+    public const double NameHitMinWidth = 200;
+
+    /// <summary>
+    /// 名前の文字の左端からの横の位置 <paramref name="x"/> が「名前の上」か (V01)。名前の文字の幅 <paramref name="textWidth"/> までか、
+    /// 名前の列の左から <see cref="NameHitMinWidth"/> まで (列の右の端を超えない) のどちらか広いほう。<paramref name="columnLeft"/> と
+    /// <paramref name="columnWidth"/> は名前の列の左端 (文字の左端からの位置。ふつうは負) と幅。列が分からない (詳細表示でない) ときは null で、文字の幅だけ。
+    /// </summary>
+    public static bool OnNameText(double x, double textWidth, double? columnLeft, double columnWidth) =>
+        // 列の右の端ちょうどは、隣の列 (ColumnAtX と同じ、右を含まない区間。外部の点検 (V01〜V03) の 2 回目の 5)
+        x >= 0 && (x <= textWidth || (columnLeft is { } left && x < Math.Min(left + NameHitMinWidth, left + columnWidth)));
+
     /// <summary>
     /// 右クリックで、行の上でも「何もない所」として扱う、文字が空のセルか (L07)。詳細表示で、更新日時・種類・サイズの列のセルで、その文字が空のとき true。
     /// 名前の列と、列の外 (<paramref name="columnKey"/> が null) は false (名前の列の空きは <see cref="StartsMarquee"/> が決める)。

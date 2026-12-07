@@ -247,7 +247,7 @@ public sealed class IconProvider : IDisposable
 
     internal static TabIconKind KindOf(string? path)
     {
-        var p = (path ?? "").Trim();
+        var p = PathNormalizer.TrimPath(path);
         if (string.Equals(p, WorkspaceService.PcPath, StringComparison.OrdinalIgnoreCase))
         {
             return TabIconKind.Pc;

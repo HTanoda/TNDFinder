@@ -18,6 +18,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -167,12 +168,36 @@
           </Border>
         </Border>
 
+        <!-- The top address row (R09, design 2026-12-03): the address row of the active pane's active tab, the full width of the window, always shown.
+             Same Surface as the toolbar; no line below it (like the favorites bar). No padding: the back button and the filter box sit 8 in from
+             the ends, the same as the first and the last toolbar buttons. With nothing to follow (no group, no tab) the row stays, empty and disabled. -->
+        <!-- The path starts at ActiveGroup (not the window's ActivePane): a workspace swap sets ActiveGroup to null without raising ActivePane.
+             FallbackValue null: a broken path must not leave the window's own DataContext inherited by the bar. -->
+        <Border x:Name="TopAddressRow" Grid.Row="3" Background="{DynamicResource Tnd.Surface}">
+            <Grid x:Name="TopAddressGrid" SizeChanged="OnTopAddressGridSizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <controls:BreadcrumbBar x:Name="TopBreadcrumb"
+                                        DataContext="{Binding ActiveGroup.ActivePane.ActiveTab.Breadcrumb, FallbackValue={x:Null}}"
+                                        DataContextChanged="OnTopBreadcrumbDataContextChanged"
+                                        FocusListRequested="OnTopFocusListRequested"
+                                        FocusListActivationRequested="OnTopFocusListActivationRequested"
+                                        FocusListLogicalRequested="OnTopFocusListLogicalRequested" />
+                <controls:FilterField x:Name="TopFilter"
+                                      Grid.Column="1"
+                                      DataContext="{Binding ActiveGroup.ActivePane.ActiveTab.List, FallbackValue={x:Null}}"
+                                      FocusListRequested="OnTopFocusListRequested" />
+            </Grid>
+        </Border>
+
         <!-- Favorites bar (Features.FavoritesBar). Also the link sink of the shell drop host (IsOverFavoritesBar). Same surface as the toolbar row (feedback-1 Task 9). -->
-        <Border x:Name="FavoritesRow" Grid.Row="3" Height="28" Padding="6,0,6,2" Background="{DynamicResource Tnd.Surface}">
+        <Border x:Name="FavoritesRow" Grid.Row="4" Height="28" Padding="6,0,6,2" Background="{DynamicResource Tnd.Surface}">
             <views:FavoritesBar x:Name="FavoritesBarView" DataContext="{Binding Favorites}" />
         </Border>
 
-        <Grid x:Name="Body" Grid.Row="4">
+        <Grid x:Name="Body" Grid.Row="5">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="TreeColumn" Width="256" MinWidth="0" />
                 <ColumnDefinition x:Name="TreeSplitterColumn" Width="Auto" />
@@ -378,15 +403,15 @@
         </Grid>
 
         <!-- Status bar (Features.StatusBar). Task 20. -->
-        <views:StatusBarView x:Name="StatusBarRow" Grid.Row="5" DataContext="{Binding StatusBar}" />
+        <views:StatusBarView x:Name="StatusBarRow" Grid.Row="6" DataContext="{Binding StatusBar}" />
 
         <!-- The in-window overlay layer (feedback-3 H10): the new item box of the pane's plus button and the tabs list of "more" are shown here
              instead of in a Popup (a separate window that never activates, so the IME drew its composition at the desktop's top left).
              Last child over every row; no hit test while nothing is shown. -->
         <!-- The lift layer for tab dragging (0.2.3 Task 11, design 5.3): the copy of the dragged tab follows the pointer here. Inside the window
              (no Popup, no other window), over every row, never hit-testable, so the drop target hit test passes through the copy. -->
-        <controls:DragLiftLayer x:Name="LiftLayer" Grid.Row="0" Grid.RowSpan="6" />
+        <controls:DragLiftLayer x:Name="LiftLayer" Grid.Row="0" Grid.RowSpan="7" />
 
-        <controls:OverlayHost x:Name="OverlayLayer" Grid.Row="0" Grid.RowSpan="6" />
+        <controls:OverlayHost x:Name="OverlayLayer" Grid.Row="0" Grid.RowSpan="7" />
     </Grid>
 </Window>

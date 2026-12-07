@@ -17,6 +17,19 @@ internal static class DefaultKeymap
         return map;
     }
 
+    /// <summary>
+    /// 前の版の既定のキー (コマンド ID → 前の既定の並び。前の既定が複数在ってよい)。
+    /// 既に在るコマンドの既定のキーを変えたら、変える前の既定をここに足す。設定画面の「keymap.json を開く」は全部の割り当てを書き出すので、
+    /// 足さないと、keymap.json を持つ人に新しい既定が届かない。<see cref="Keymap.Merge"/> は、ファイルの行がここの並びと同じなら、
+    /// 変えていないと見なして今の既定を使う (0.7.1。0.7.0 の試用の T01)。
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyList<string>>> FormerDefaults { get; } =
+        new Dictionary<string, IReadOnlyList<IReadOnlyList<string>>>(StringComparer.Ordinal)
+        {
+            // 0.6.2 で Ctrl+D を足す前
+            [CommandIds.ListDelete] = new IReadOnlyList<string>[] { new[] { "Delete" } },
+        };
+
     private static Dictionary<string, IReadOnlyList<string>> CreateBound() =>
         new Dictionary<string, IReadOnlyList<string>>
         {
@@ -40,6 +53,8 @@ internal static class DefaultKeymap
             [CommandIds.Pane5] = new[] { "Ctrl+D5" },
             [CommandIds.Pane6] = new[] { "Ctrl+D6" },
             [CommandIds.PaneCycle] = new[] { "F6" },
+            [CommandIds.PaneSwapNext] = new[] { "Ctrl+F6" },
+            [CommandIds.PaneSwapPrev] = new[] { "Ctrl+Shift+F6" },
             [CommandIds.GroupNext] = new[] { "Ctrl+PageDown" },
             [CommandIds.GroupPrev] = new[] { "Ctrl+PageUp" },
             [CommandIds.ListRename] = new[] { "F2" },
@@ -49,7 +64,7 @@ internal static class DefaultKeymap
             [CommandIds.ListCopy] = new[] { "Ctrl+C" },
             [CommandIds.ListCut] = new[] { "Ctrl+X" },
             [CommandIds.ListPaste] = new[] { "Ctrl+V" },
-            [CommandIds.ListDelete] = new[] { "Delete" },
+            [CommandIds.ListDelete] = new[] { "Delete", "Ctrl+D" },
             [CommandIds.ListProperties] = new[] { "Alt+Enter" },
             [CommandIds.EditUndo] = new[] { "Ctrl+Z" },
             [CommandIds.ViewToggleTree] = new[] { "Ctrl+B" },

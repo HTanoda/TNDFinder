@@ -26,6 +26,31 @@ public class PathNormalizerTests
         Assert.Equal(expected, PathNormalizer.Normalize(input, null));
     }
 
+    // 名前の末尾の全角スペース (や NBSP) は名前の一部。Win32 が落とすのは半角スペースとピリオドだけなので、削ると別のフォルダーを指す
+    [Theory]
+    [InlineData("K:\\a\\資料\u3000", "K:\\a\\資料\u3000")]
+    [InlineData("K:\\a\\資料\u3000\\", "K:\\a\\資料\u3000")]
+    [InlineData("  K:\\a\\資料\u3000 \r\n", "K:\\a\\資料\u3000")]
+    [InlineData("\u3000K:\\a\\資料", "K:\\a\\資料")]
+    [InlineData("\\\\s\\share\\資料\u00A0", "\\\\s\\share\\資料\u00A0")]
+    public void Normalize_KeepsTrailingNonAsciiSpaceOfTheName(string input, string expected)
+    {
+        Assert.Equal(expected, PathNormalizer.Normalize(input, null));
+        Assert.Equal(PathNormalizer.Classify(expected), PathNormalizer.Classify(input));
+        Assert.Equal(PathNormalizer.RootOf(expected), PathNormalizer.RootOf(input));
+    }
+
+    // 特殊な名前は、今までどおり前後の空白をすべて除く (アドレスに「PC」と全角スペースを打っても PC が開く)
+    [Theory]
+    [InlineData("PC　", "PC")]
+    [InlineData("　デスクトップ　 ", "デスクトップ")]
+    [InlineData("shell:Downloads　", "shell:Downloads")]
+    public void Normalize_SpecialName_IgnoresFullWidthSpaceAround(string input, string expected)
+    {
+        Assert.Equal(PathKind.Special, PathNormalizer.Classify(input));
+        Assert.Equal(expected, PathNormalizer.Normalize(input, null));
+    }
+
     [Theory]
     [InlineData("about:blank")]
     [InlineData("デスクトップ")]

@@ -19,6 +19,7 @@
         <ContextMenu />
     </UserControl.ContextMenu>
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="GripVisibility" />
 
         <!-- Close button: 16 px, glyph only, subtle fill on hover. -->
         <Style x:Key="TabCloseButtonStyle" TargetType="Button">
@@ -160,6 +161,16 @@
                                     BorderBrush="{DynamicResource Tnd.LockLine}"
                                     Background="{DynamicResource Tnd.Lock}" />
                         </Grid>
+                        <!-- Filtered (R09 design 5.5): the funnel of the filter box, same size and slot as the lock mark, after it and before the icon. -->
+                        <TextBlock x:Name="FilterGlyph"
+                                   Margin="0,0,4,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="12"
+                                   Text="&#xE71C;"
+                                   Visibility="Collapsed"
+                                   Foreground="{DynamicResource Tnd.Text2}"
+                                   ToolTip="絞り込み中" />
                         <Image x:Name="Icon"
                                Width="16"
                                Height="16"
@@ -285,6 +296,9 @@
                 <DataTrigger Binding="{Binding IsPinned}" Value="True">
                     <Setter TargetName="PinGlyph" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding HasFilter}" Value="True">
+                    <Setter TargetName="FilterGlyph" Property="Visibility" Value="Visible" />
+                </DataTrigger>
                 <!-- Dragging (0.2.3 Task 11, design 5.3): while a tab of this pane's group is dragged, the other tabs' content (title and marks) is
                      dimmed to DragDimOpacity (opacity only, no layout). PaneViewModel.TabDragDim is never set in high contrast. -->
                 <MultiDataTrigger>
@@ -320,7 +334,46 @@
     then lifts MaxHeight and disables the vertical bar (ApplyTabSettings).
     -->
     <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <!--
+        The pane grip (R06 drag, design 2026-12-02 6.5): drag it (or the empty part of the strip) onto another visible pane of the same
+        parent tab to swap the two panes (TabStrip.PaneDrag.cs). Not a button and never focused. 18 wide; shown only with two or more visible
+        panes and no spotlight (PaneViewModel.ShowsSwapGrip), otherwise Collapsed so the strip keeps its old width. It sits outside the
+        Scroller, so the padding and the positions inside the strip do not change. The glyph is centred on the first row of tabs
+        (5 top padding + 6 = a 16 high line whose middle is 19, the middle of the first 28 high row slot).
+        -->
+        <Border x:Name="PaneGrip"
+                Grid.Column="0"
+                Width="18"
+                Background="Transparent"
+                Focusable="False"
+                Cursor="SizeAll"
+                ToolTip="ドラッグして、ペインを入れ替える"
+                Visibility="{Binding ShowsSwapGrip, Converter={StaticResource GripVisibility}}">
+            <TextBlock x:Name="PaneGripGlyph"
+                       Margin="0,11,0,0"
+                       VerticalAlignment="Top"
+                       HorizontalAlignment="Center"
+                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                       FontSize="12"
+                       Text="&#xE784;">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource Tnd.Text2}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsMouseOver, ElementName=PaneGrip}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Border>
         <ScrollViewer x:Name="Scroller"
+                      Grid.Column="1"
                       MaxHeight="149"
                       Padding="8,5,8,3"
                       Focusable="False"
@@ -362,7 +415,7 @@
         the window's overlay layer (OverlayHost, feedback-3 H10), under the "more" button and right-aligned to it, from PaneViewModel.TabList.IsOpen.
         The overlay closes it on a press outside, Esc, a title bar press, deactivation and resize, like the Popup with StaysOpen False before.
         -->
-        <Decorator x:Name="ListHolder" Visibility="Collapsed">
+        <Decorator x:Name="ListHolder" Grid.Column="1" Visibility="Collapsed">
             <controls:TabOverflowList x:Name="OverflowList" Width="320" />
         </Decorator>
     </Grid>

@@ -104,7 +104,8 @@ internal sealed class HelpMenuScene : IScene
         var listElement = ListOf(ViewOf(window, pane)!).ListControl;
         var onList = keys.HandleKey(Key.F1, ModifierKeys.None, listElement, false);
         Isolation.Check(onList && helpRuns == 2, $"(4) 一覧で F1: 処理済み ({onList})、app.help の口 {helpRuns} 回 (期待 2)");
-        var box = Descendants<TextBox>(ViewOf(window, pane)!).FirstOrDefault();
+        // 入力欄は、窓の上の行の絞り込みの欄を名指しで使う (R09。最初に見つかった欄を黙って使わない)
+        TextBox? box = AddressRows.TopFilter(window).Box;
         var inBox = box is not null && keys.HandleKey(Key.F1, ModifierKeys.None, box, false);
         Isolation.Check(box is not null && !inBox && helpRuns == 2,
             $"(4) 入力欄 ({box?.Name ?? "無い"}) で F1: 処理済みにしない ({!inBox})、app.help の口 {helpRuns} 回 (2 のまま)");

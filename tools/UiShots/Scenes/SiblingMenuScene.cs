@@ -480,14 +480,17 @@ internal sealed class SiblingMenuScene : IScene
     private static void CheckSpotlight(Rig rig)
     {
         var main = rig.Main;
+        // ペインの行が見えなくなったときの取りやめ (R09 の既定はオフ。この主張の間だけ設定をオンにする)
+        var savedPaneRows = AddressRows.SetPaneRows(main, rig.Session.Window, true);
         var meeting = main.Groups.Single(g => g.Name == Meeting);
         main.Service.ActivateGroup(meeting.Model);
         rig.Settle();
         var p1 = meeting.Panes[0];
         main.Guard(() => main.Service.ActivatePane(p1.Model));
         rig.Settle();
-        var bar = rig.BarOf(p1);
-        var vm = p1.ActiveTab!.Breadcrumb;
+        // 見えなくなった行の取りやめ: ペインの中の行とその ViewModel (R09。窓の上の行は、スポットライトでも見え続ける)
+        var bar = AddressRows.PaneBar(ViewOf(rig.Window, p1)!);
+        var vm = AddressRows.PaneVm(p1.ActiveTab!);
         bar.FocusListRequestOverride = () => { };
         bar.SiblingMenuOpenOverride = rig.OnOpen;
         rig.UsePendingRead(vm);
@@ -515,6 +518,7 @@ internal sealed class SiblingMenuScene : IScene
             bar.SiblingMenuOpenOverride = null;
             bar.FocusListRequestOverride = null;
             main.Service.ActivateGroup(main.Groups.Single(g => g.Name == General).Model);
+            AddressRows.SetPaneRows(main, rig.Session.Window, savedPaneRows);
             rig.Settle();
         }
     }
@@ -565,21 +569,33 @@ internal sealed class SiblingMenuScene : IScene
         };
         context.WriteImage(RenderMenu(BreadcrumbBar.SiblingMenuItems(sample, _ => { })), "menu-notice");
 
-        ShootRow(rig, "row");
-        // 「›」のホバー: トリガーが入れるのと同じ FieldHover を塗りの部品に入れて描き、戻す (本物のマウスは使わない)
-        if (rig.Chevron(rig.Bar, Parent) is { } chevron && Probe.Descendants<Border>(chevron).FirstOrDefault(b => b.Name == "Bg") is { } fill)
+        // 行の絵はペインの中の行 (R09 の既定はオフ。この 2 枚の間だけ設定をオンにする)
+        var savedPaneRows = AddressRows.SetPaneRows(rig.Main, rig.Session.Window, true);
+        rig.Settle();
+        try
         {
-            fill.SetResourceReference(Border.BackgroundProperty, "Tnd.FieldHover");
-            Ui.Pump();
-            try
+            ShootRow(rig, "row");
+            // 「›」のホバー: トリガーが入れるのと同じ FieldHover を塗りの部品に入れて描き、戻す (本物のマウスは使わない)
+            // 絵はペインの中の行なので、ホバーもその行の「›」に入れる (R09)
+            if (rig.Chevron(AddressRows.PaneBar(ViewOf(rig.Window, rig.Pane)!), Parent) is { } chevron && Probe.Descendants<Border>(chevron).FirstOrDefault(b => b.Name == "Bg") is { } fill)
             {
-                ShootRow(rig, "row-hover");
-            }
-            finally
-            {
-                fill.ClearValue(Border.BackgroundProperty);
+                fill.SetResourceReference(Border.BackgroundProperty, "Tnd.FieldHover");
                 Ui.Pump();
+                try
+                {
+                    ShootRow(rig, "row-hover");
+                }
+                finally
+                {
+                    fill.ClearValue(Border.BackgroundProperty);
+                    Ui.Pump();
+                }
             }
+        }
+        finally
+        {
+            AddressRows.SetPaneRows(rig.Main, rig.Session.Window, savedPaneRows);
+            rig.Settle();
         }
     }
 
@@ -592,7 +608,8 @@ internal sealed class SiblingMenuScene : IScene
             return;
         }
         var root = (FrameworkElement)window.Content;
-        var row = (FrameworkElement)ViewOf(window, rig.Pane)!.FindName("AddressRow")!;
+        // ペインの中の行の絵 (R09)
+        var row = AddressRows.PaneRow(ViewOf(window, rig.Pane)!);
         var at = row.TransformToAncestor(root).TransformBounds(new Rect(row.RenderSize));
         const double zoom = 2;
         Ui.Pump();
@@ -695,7 +712,8 @@ internal sealed class SiblingMenuScene : IScene
             }
             Pane = group.Panes[0];
             Tab = Pane.Tabs[0];
-            Bar = BarOf(Pane);
+            // アクティブなタブの行の働き: 窓の上の行 (R09。ViewModel は Tab.Breadcrumb)
+            Bar = AddressRows.TopBar(Window);
             Bar.FocusListRequestOverride = () => { };
             Bar.SiblingMenuOpenOverride = OnOpen;
             var ok = Ui.WaitUntil(() => Vm.Crumbs.Count > 2 && SamePath(Vm.Crumbs[^1].Path, Home) && Chevron(Bar, Parent) is not null, 10_000);
@@ -730,8 +748,6 @@ internal sealed class SiblingMenuScene : IScene
             Ui.WaitUntil(() => Session.VisibleTabsSettled(Main), 10_000);
             Ui.WaitFor(300);
         }
-
-        public BreadcrumbBar BarOf(PaneViewModel pane) => (BreadcrumbBar)ViewOf(Window, pane)!.FindName("Breadcrumb")!;
 
         public Button? Chevron(BreadcrumbBar bar, string label) =>
             Probe.Descendants<Button>(bar).FirstOrDefault(b => b.Name == "ChevronButton" && b.DataContext is Crumb c && c.Label == label);

@@ -50,7 +50,8 @@ internal sealed class PaneTabsDropRowEndScene : IScene
         var firstTop = SeparatorChecks.In(shown[0].Root, panel).Top;
         var row1 = shown.Where(s => Math.Abs(SeparatorChecks.In(s.Root, panel).Top - firstTop) < 0.5).ToList();
         var rowRight = SeparatorChecks.In(row1[^1].Root, panel).Right;
-        strip.Width = rowRight + 16;
+        // 幅を決めるのはスクロールする所 (左右の余白 8 + 8)。つかむ印の列 (出ていれば その幅) はその外なので、タブの列の幅との差を足す
+        strip.Width = rowRight + 16 + (strip.ActualWidth - PaneChecks.Scroller(strip).ActualWidth);
         strip.UpdateLayout();
         Ui.WaitFor(200);
         var (rects, real) = strip.VisibleTabRects();
@@ -108,10 +109,12 @@ internal sealed class PaneTabsMoreNextRowScene : IScene
             var shownNow = setup.Shown();
             var lastTop = shownNow.Max(s => s.Rect.Top);
             var rows = TabsOverflowSetup.Rows(shownNow);
-            var moreRect = more.TransformToAncestor(strip).TransformBounds(new Rect(more.RenderSize));
+            // 位置の決まりは、スクロールする所の中の物 (つかむ印の列はその外)。原点は setup.Shown と同じスクロールする所
+            var area = setup.Area;
+            var moreRect = more.TransformToAncestor(area).TransformBounds(new Rect(more.RenderSize));
             Isolation.Check(rows == 2 && Math.Abs(moreRect.Left - 8) < 0.01 && Math.Abs(moreRect.Top - (lastTop + 28)) < 0.01
-                    && moreRect.Right <= strip.ActualWidth - 8 + 0.01 && Equals(more.Content, $"他 {panel.HiddenCount}"),
-                $"「他 N ▾」は 3 行目の先頭 (タブ {rows} 行。ボタン {moreRect.Left:0.##},{moreRect.Top:0.##}〜{moreRect.Right:0.##} / 最後のタブの行 {lastTop:0.##}、列の幅 {strip.ActualWidth:0.##}、{more.Content})");
+                    && moreRect.Right <= area.ActualWidth - 8 + 0.01 && Equals(more.Content, $"他 {panel.HiddenCount}"),
+                $"「他 N ▾」は 3 行目の先頭 (タブ {rows} 行。ボタン {moreRect.Left:0.##},{moreRect.Top:0.##}〜{moreRect.Right:0.##} / 最後のタブの行 {lastTop:0.##}、スクロールする所の幅 {area.ActualWidth:0.##}、{more.Content})");
             Isolation.Check(Math.Abs(strip.ActualHeight - (5 + 3 * 28 + 3)) < 0.01, $"タブの列の高さは 3 行分 {5 + 3 * 28 + 3} ({strip.ActualHeight:0.##})");
             var at = Offset(strip, Root(context));
             context.ShootRegion(new Rect(at.X, at.Y, strip.ActualWidth, strip.ActualHeight), 3, "narrow");

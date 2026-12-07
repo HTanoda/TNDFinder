@@ -29,6 +29,21 @@ public class TablacusOtherParsersTests
     }
 
     [Fact]
+    public void FavoritesAndClosedTabs_KeepTrailingFullWidthSpaceOfTheName()
+    {
+        // 名前の末尾の全角スペースは名前の一部 (削ると別のフォルダーを指す)。前後の改行と半角スペースは今までどおり除く
+        const string menus = "<TablacusExplorer><Favorites><Item Name=\"資料\">\r\n  C:\\A\\資料\u3000 \r\n</Item></Favorites></TablacusExplorer>";
+        using var m = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(menus));
+        Assert.Equal("C:\\A\\資料\u3000", Assert.Single(TablacusMenusParser.ParseFavorites(m)).Path);
+
+        const string closed = "<TablacusExplorer><Item> C:\\A\\資料\u3000\r\nC:\\A\u3000 \r\n</Item></TablacusExplorer>";
+        using var c = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(closed));
+        var item = Assert.Single(TablacusClosedTabsParser.Parse(c));
+        Assert.Equal("C:\\A\\資料\u3000", item.Path);
+        Assert.Equal(new[] { "C:\\A\u3000" }, item.History.ToArray());
+    }
+
+    [Fact]
     public void ClosedTabs_CrLfAndBlankLines_Ignored()
     {
         const string xml = "<TablacusExplorer><Item>C:\\A\r\n\r\nC:\\B\r\n</Item><Item>  </Item></TablacusExplorer>";

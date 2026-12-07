@@ -16,6 +16,13 @@ public class AppSettingsDefaultsTests
     }
 
     [Fact]
+    public void Features_PaneAddressRows_DefaultsToOff()
+    {
+        // 利用者の決定 (R09): 既定では、ペインの中にアドレスの行を出さない
+        Assert.False(new AppSettings().Features.PaneAddressRows);
+    }
+
+    [Fact]
     public void Defaults_ListShowHidden_IsFalse()
     {
         Assert.False(new AppSettings().List.ShowHidden);

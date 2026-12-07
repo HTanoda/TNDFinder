@@ -372,9 +372,9 @@ internal sealed class Options
                     break;
                 case "--side":
                     side = Value()?.ToLowerInvariant() ?? "";
-                    if (side is not ("favorites" or "tree" or "hidden"))
+                    if (side is not ("favorites" or "tree" or "hidden" or "per-group"))
                     {
-                        error = "--side は favorites / tree / hidden のどれかです";
+                        error = "--side は favorites / tree / hidden / per-group のどれかです";
                         return false;
                     }
                     break;

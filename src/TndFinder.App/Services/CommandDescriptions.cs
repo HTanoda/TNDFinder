@@ -26,6 +26,8 @@ public static class CommandDescriptions
         [CommandIds.Pane5] = "ペイン 5 へ",
         [CommandIds.Pane6] = "ペイン 6 へ",
         [CommandIds.PaneCycle] = "次のペインへ",
+        [CommandIds.PaneSwapNext] = "ペインを次の位置と入れ替える",
+        [CommandIds.PaneSwapPrev] = "ペインを前の位置と入れ替える",
         [CommandIds.GroupNext] = "次の親タブ",
         [CommandIds.GroupPrev] = "前の親タブ",
         [CommandIds.ListFilter] = "絞り込み",

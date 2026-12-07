@@ -119,6 +119,76 @@ public sealed class ShellDropTargetHostTests : IDisposable
     }
 
     /// <summary>シェルのドロップ先の作り物: 呼ばれた順を控え、Drop にはコピーを返す (何も動かさない)。</summary>
+    /// <summary>
+    /// 0.8.1 の試用の V03: ポインターの下のフォルダーが替わったら (リンクの受け口へ入ったときも)、新しいドロップ先が知らせの文を書いたあとに、
+    /// ドラッグの絵の窓 (データの DragWindow) へ描き直しの合図を送る (送るまで絵は描き直されない。Microsoft の文書の DragWindow)。
+    /// 同じフォルダーの上では送らない。表示役には、今までどおり DragOver を渡す。
+    /// </summary>
+    [Fact]
+    public void Moving_to_another_folder_asks_the_drag_window_to_redraw()
+    {
+        var order = new List<string>();
+        var folder = @"K:\共有\案件A";
+        var overLink = false;
+        var host = new ShellDropTargetHost(_ => folder, _log, isLinkSink: _ => overLink)
+        {
+            TargetOverrideForTest = f => new RecordingTarget(order, f),
+            HelperForTest = new RecordingHelper(order),
+            UpdateDragWindowForTest = w => order.Add($"redraw 0x{w:X}"),
+        };
+        var target = (IDropTarget)host;
+        var effect = DROPEFFECT.DROPEFFECT_COPY | DROPEFFECT.DROPEFFECT_MOVE;
+        target.DragEnter(DataWithDragWindow(0x1234), default, new POINT(10, 10), ref effect);
+        effect = DROPEFFECT.DROPEFFECT_COPY | DROPEFFECT.DROPEFFECT_MOVE;
+        target.DragOver(default, new POINT(11, 10), ref effect);
+        folder = @"K:\共有\案件B";
+        effect = DROPEFFECT.DROPEFFECT_COPY | DROPEFFECT.DROPEFFECT_MOVE;
+        target.DragOver(default, new POINT(10, 40), ref effect);
+        overLink = true;
+        effect = DROPEFFECT.DROPEFFECT_COPY | DROPEFFECT.DROPEFFECT_MOVE | DROPEFFECT.DROPEFFECT_LINK;
+        target.DragOver(default, new POINT(10, 90), ref effect);
+        target.DragLeave();
+
+        Assert.Equal(new[]
+        {
+            @"enter K:\共有\案件A", "helper enter",
+            @"over K:\共有\案件A", "helper over",
+            @"leave K:\共有\案件A", @"enter K:\共有\案件B", "helper over", "redraw 0x1234",
+            @"leave K:\共有\案件B", "helper over", "redraw 0x1234",
+            "helper leave",
+        }, order);
+    }
+
+    /// <summary>DragWindow の形式 (HWND を DWORD で持つ) を読む。無いときは 0。</summary>
+    [Fact]
+    public void ReadDragWindow_reads_the_dword_or_zero()
+    {
+        Assert.Equal((IntPtr)0x1234, ShellDropData.ReadDragWindow(DataWithDragWindow(0x1234)));
+        Assert.Equal(IntPtr.Zero, ShellDropData.ReadDragWindow(Data()));
+    }
+
+    private ComIDataObject DataWithDragWindow(int hwnd)
+    {
+        var data = (System.Windows.DataObject)Data();
+        data.SetData("DragWindow", new MemoryStream(BitConverter.GetBytes(hwnd)));
+        return data;
+    }
+
+    private sealed class RecordingHelper(List<string> order) : Vanara.PInvoke.Shell32.IDropTargetHelper
+    {
+        public void DragEnter(HWND hwndTarget, ComIDataObject pDataObject, in POINT ppt, DROPEFFECT dwEffect) => order.Add("helper enter");
+
+        public void DragLeave() => order.Add("helper leave");
+
+        public void DragOver(in POINT ppt, DROPEFFECT dwEffect) => order.Add("helper over");
+
+        public void Drop(ComIDataObject pDataObject, in POINT ppt, DROPEFFECT dwEffect) => order.Add("helper drop");
+
+        public void Show(bool fShow)
+        {
+        }
+    }
+
     private sealed class RecordingTarget(List<string> order, string folder) : IDropTarget
     {
         public HRESULT DragEnter(ComIDataObject pDataObj, MouseButtonState grfKeyState, POINT pt, ref DROPEFFECT pdwEffect)

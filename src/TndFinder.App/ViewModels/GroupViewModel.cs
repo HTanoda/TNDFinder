@@ -240,6 +240,8 @@ public sealed partial class GroupViewModel : ObservableObject
         {
             var vm = _main.PaneFor(model.Panes[i]);
             vm.Sync(model.Panes[i], isActive && i == model.ActivePaneIndex, i + 1);
+            // つかむ印 (R06 のドラッグ): 見えているペインが 2 つ以上で、スポットライトでないとき (スポットライトの入り切りも Sync を通る)
+            vm.ShowsSwapGrip = model.Panes.Count > 1 && !_main.IsSpotlight;
             desired.Add(vm);
         }
         CollectionSync.Apply(Panes, desired);
@@ -252,6 +254,7 @@ public sealed partial class GroupViewModel : ObservableObject
         {
             var vm = _main.PaneFor(pane);
             vm.Sync(pane, false, 0);
+            vm.ShowsSwapGrip = false;
             hidden.Add(vm);
         }
         CollectionSync.Apply(HiddenPanes, hidden);

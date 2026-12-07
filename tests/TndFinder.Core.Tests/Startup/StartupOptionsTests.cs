@@ -22,6 +22,18 @@ public class StartupOptionsTests
         Assert.Empty(o.Paths);
     }
 
+    // フォルダーの名前の末尾の全角スペースは名前の一部。削ると、1 文字短い別のフォルダーのデータを開く
+    [Theory]
+    [InlineData("--data-dir", "C:\\tmp\\x\u3000")]
+    [InlineData("--data-dir=C:\\tmp\\x\u3000", null)]
+    [InlineData("--data-dir", " \"C:\\tmp\\x\u3000\" ")]
+    public void DataDir_KeepsTrailingFullWidthSpaceOfTheName(string first, string? second)
+    {
+        var o = StartupOptions.Parse(second is null ? new[] { first } : new[] { first, second });
+        Assert.Null(o.Error);
+        Assert.Equal("C:\\tmp\\x\u3000", o.DataDir);
+    }
+
     [Fact]
     public void DataDir_MissingValue_IsError()
     {

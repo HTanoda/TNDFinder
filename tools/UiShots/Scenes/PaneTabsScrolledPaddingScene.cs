@@ -50,7 +50,8 @@ internal sealed class PaneTabsScrolledPaddingScene : IScene
             var shown = setup.Shown().Where(s => s.Rect.Height > 0).ToList();
             var visibleTop = shown.Where(s => s.Rect.Top >= -0.5).Min(s => s.Rect.Top);
             var firstVisible = shown.First(s => Math.Abs(s.Rect.Top - visibleTop) < 0.5);
-            var x = firstVisible.Rect.Left + firstVisible.Rect.Width / 2;
+            // Shown の枠はスクロールする所の基準 (つかむ印の列の外)。押す点はタブの列の基準なので、移して使う
+            var x = scroller.TranslatePoint(new Point(firstVisible.Rect.Left + firstVisible.Rect.Width / 2, 0), strip).X;
             var points = new List<(string What, Point InStrip)>
             {
                 ("上の余白 (タブの列の上端から 2)", new Point(x, 2)),

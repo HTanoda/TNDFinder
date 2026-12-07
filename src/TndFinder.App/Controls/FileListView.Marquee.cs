@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using TndFinder.App.ViewModels;
 using TndFinder.Core.Input;
 using TndFinder.Core.Listing;
+using TndFinder.Core.Model;
 
 namespace TndFinder.App.Controls;
 
@@ -163,6 +164,29 @@ public partial class FileListView
             left += w;
         }
         return (key, left);
+    }
+
+    /// <summary>
+    /// 詳細表示で、名前の文字 <paramref name="text"/> から見た、名前の列の左端 (ふつうは負) と幅 (V01)。詳細表示でない・列が見つからないときは null。
+    /// 「一覧」表示も同じ <see cref="_grid"/> を使うが、見出しの無い 1 列で、名前の右の空きの決まりは変えない (外部の点検 (V01〜V03) の 3)。
+    /// </summary>
+    private (double Left, double Width)? NameColumnFromText(TextBlock text)
+    {
+        if (_vm?.Mode != ViewMode.Details || !ReferenceEquals(List.View, _grid) || ContainerOf(text.DataContext as FileItemViewModel) is not { } row
+            || row.Template?.FindName("Cells", row) is not GridViewRowPresenter cells)
+        {
+            return null;
+        }
+        var left = 0.0;
+        foreach (var c in _grid.Columns)
+        {
+            if ((c.Header as GridViewColumnHeader)?.Tag as string == ListingColumns.Name)
+            {
+                return (cells.TranslatePoint(new Point(left, 0), text).X, c.ActualWidth);
+            }
+            left += c.ActualWidth;
+        }
+        return null;
     }
 
     /// <summary>

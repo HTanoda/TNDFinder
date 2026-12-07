@@ -175,5 +175,23 @@ public sealed class MarqueeMathTests
         Assert.Equal(expected, MarqueeMath.AutoScrollStep(pointerY, 400, 28), 6);
     }
 
+    /// <summary>V01: 名前が短くても、名前の列の左から 200 までは名前の上。長い名前は文字の幅まで。列の右の端は超えない。文字より左は名前の上でない (今までどおり)。</summary>
+    [Theory]
+    [InlineData(150, 60, -30, 340, true)]   // 短い名前: 文字の右 90 でも、列の左から 180 なので名前の上 (直す前は何も無い所)
+    [InlineData(169, 60, -30, 340, true)]   // 列の左から 199
+    [InlineData(171, 60, -30, 340, false)]  // 列の左から 201: 何も無い所
+    [InlineData(250, 280, -30, 340, true)]  // 長い名前: 文字の幅まで
+    [InlineData(290, 280, -30, 340, false)]
+    [InlineData(100, 60, -30, 120, false)]  // 列が 120 と狭い: 列の右の端 (文字から 90) まで
+    [InlineData(89.5, 60, -30, 120, true)]
+    [InlineData(90, 60, -30, 120, false)]   // 列の右の端ちょうどは、隣の列
+    [InlineData(-5, 60, -30, 340, false)]   // 文字より左 (アイコン)
+    public void OnNameText_counts_at_least_200_from_the_column_left(double x, double textWidth, double columnLeft, double columnWidth, bool expected) =>
+        Assert.Equal(expected, MarqueeMath.OnNameText(x, textWidth, columnLeft, columnWidth));
+
+    [Fact]
+    public void OnNameText_without_a_column_is_the_text_width() =>
+        Assert.False(MarqueeMath.OnNameText(100, 60, null, 0));
+
     private static int[] Sorted(IReadOnlyCollection<int> set) => set.OrderBy(i => i).ToArray();
 }

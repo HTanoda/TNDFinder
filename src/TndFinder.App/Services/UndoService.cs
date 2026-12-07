@@ -1,4 +1,5 @@
 using TndFinder.App.ViewModels;
+using TndFinder.Core.Startup;
 using TndFinder.Core.Undo;
 using TndFinder.Shell;
 
@@ -210,7 +211,29 @@ public sealed class UndoService
         try
         {
             var run = ExecuteOverride ?? _services.Undo!.ExecuteAsync;
-            execution = await run(top, lastTime).ConfigureAwait(true);
+            // 帳簿に、待たせる側としてだけ載せる (R08。設計書 5.6): 記録の後のパスと、前のパス (できる物)。Ready は待たない。外すのは実行のタスクの終わり (UI スレッドへ戻らない)
+            var touches = new List<FileOpTouch>(top.Items.Count * 2);
+            foreach (var item in top.Items)
+            {
+                touches.Add(FileOpTouch.Of(item.After));
+                if (item.Before is { } before)
+                {
+                    touches.Add(FileOpTouch.Of(before, created: true));
+                }
+            }
+            var entry = _services.FileOpGate.Enter(FileOpKind.Undo, touches);
+            Task<UndoExecution> running;
+            try
+            {
+                running = run(top, lastTime);
+            }
+            catch
+            {
+                entry.Dispose();
+                throw;
+            }
+            _ = running.ContinueWith(_ => entry.Dispose(), TaskScheduler.Default);
+            execution = await running.ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {

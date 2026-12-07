@@ -20,7 +20,7 @@ namespace UiShots.Measure;
 /// 計測の走り <c>--measure group-switch</c> (feedback-2 H02): グループ (親タブ) の切り替えの時間を測る。場面 (PASS/FAIL) ではない。
 /// <code>
 /// dotnet run --project tools/UiShots -c Release -- --out &lt;フォルダー&gt; --measure group-switch [--tabs 20] [--files 300] [--panes 4] [--repeat 21]
-///     [--side favorites|tree|hidden] [--groups 2] [--shape equal|user] [--order pingpong|cycle|recent] [--kept-groups 3]
+///     [--side favorites|tree|hidden|per-group] [--groups 2] [--shape equal|user] [--order pingpong|cycle|recent] [--kept-groups 3]
 /// </code>
 /// 隔離の主張 (Program と Session と同じ) のあと、ハーネスの一時フォルダーにグループを作る (<c>--shape equal</c>: 同じ形のグループを <c>--groups</c> 個、
 /// 各ペインにタブ <c>--tabs</c> 枚。<c>--shape user</c>: 利用者の形 = 8 グループ × 4 ペイン、グループ 1 はペインあたり 20 枚、ほかの 7 グループは
@@ -37,6 +37,8 @@ namespace UiShots.Measure;
 /// <para>
 /// feedback-3 H09 で足したもの: 製品と同じ停止の診断 (<see cref="UiDiagnostics"/>。<c>--diag off</c> で外す) を付け、切り替えごとに
 /// <c>group.switch.idle</c>・<c>sync.passes</c>・<c>tree.follow</c>・<c>ui.stall</c>・<c>ui.longop</c>・<c>mem</c> を集計する。
+/// <c>--side per-group</c> (R07): 左ペインをツリーにして、親タブごとの出し入れをオンにし、偶数番 (0 から) の親タブは出す・奇数番は隠す。
+/// 追従を待つのは、切り替え先で左ペインが出ている回だけ。結果は「出す」「隠す」の回を別の行で出す。
 /// <c>--tree-depth n --tree-width n</c> (<c>--side tree</c> と一緒に): 各親タブの各ペインのアクティブなタブを、別々の深い枝 (各段に兄弟 n 個) の先に置く。
 /// 待ちの時間切れを過ぎても待ちのタイマーが回らない (UI スレッドが Render などで埋まる) ときは、Send の優先度の割り込みで待ちを抜け、
 /// ツリーの ScrollViewer の様子を読み、左ペインを隠して (ハーネスの中だけ) 戻るかを見てから、切り替えをやめる (<see cref="ReportStuck"/>)。
@@ -145,7 +147,8 @@ internal static class GroupSwitchMeasure
                 long followAt = 0;
                 var settled = WaitLive(() =>
                 {
-                    if (followAt == 0 && TreeFollowed(main, options))
+                    // per-group の隠す側は追従を待たない (followAt は 0 のまま = 待ち無し)
+                    if (followAt == 0 && (options.Side != "per-group" || main.SidePaneShown) && TreeFollowed(main, options))
                     {
                         followAt = Stopwatch.GetTimestamp();
                     }
@@ -161,6 +164,7 @@ internal static class GroupSwitchMeasure
                     GcToSettled = Diff(gc0, gcEnd),
                     // 表示したことのある親タブの数 (= ツリーで開いた枝の数。追従はアクティブなペインのタブの枝だけを開く)
                     Opened = visited.Count,
+                    SideShown = main.SidePaneShown,
                 });
                 if (Stuck)
                 {
@@ -405,6 +409,8 @@ internal static class GroupSwitchMeasure
                 Id = Guid.NewGuid(),
                 Name = g < GroupNames.Length ? GroupNames[g] : $"作業_{g + 1:00}",
                 Layout = PaneLayout.Default(kind),
+                // per-group: 偶数番 (0 から) の親タブは左ペインを出す、奇数番は隠す。ほかの走りでは覚えさせない (null)
+                SideVisible = options.Side == "per-group" ? g % 2 == 0 : null,
                 Panes = panes.Select(paths => new PaneModel
                 {
                     Id = Guid.NewGuid(),
@@ -427,7 +433,8 @@ internal static class GroupSwitchMeasure
             case "hidden":
                 settings.Tree.Visible = false;
                 break;
-            case "tree":
+            case "tree" or "per-group":
+                settings.Tree.PerGroupVisible = side == "per-group";
                 settings.Tree.Visible = true;
                 settings.Tree.SideMode = TreeSettings.SideModeTree;
                 settings.Tree.FollowActiveTab = true;
@@ -459,7 +466,8 @@ internal static class GroupSwitchMeasure
     }
 
     private static bool TreeFollowed(MainViewModel main, MeasureOptions options) =>
-        options.Side != "tree"
+        // per-group は、切り替え先で左ペインが出ているときだけ追従を待つ (隠す側では待たない)
+        !(options.Side == "tree" || (options.Side == "per-group" && main.SidePaneShown))
         || (main.ActivePane?.ActiveTab is { } tab && main.Tree.Selected is { } s
             && string.Equals(s.ParsingName, tab.IntendedPath, StringComparison.OrdinalIgnoreCase));
 
@@ -718,7 +726,7 @@ internal static class GroupSwitchMeasure
           .Append("tab_activate_n,tab_activate_max_ms,tab_first_items_n,tab_first_items_max_ms,tab_first_paint_n,tab_first_paint_max_ms,")
           .Append("last_paint_after_switch_ms,enumerate_n,settled,gc0_to_loaded,gc1_to_loaded,gc2_to_loaded,gc0_to_settled,gc1_to_settled,gc2_to_settled,")
           .Append("opened,group_switch_idle_ms,sync_passes,tree_follow_n,tree_follow_perf_ms,tree_follow_steps,tree_follow_depth,tree_follow_loads,")
-          .Append("stall_n,stall_max_ms,stall_max_key,longop_n,longop_max_ms,longop_max_key,mem_key\n");
+          .Append("sideShown,stall_n,stall_max_ms,stall_max_key,longop_n,longop_max_ms,longop_max_key,mem_key\n");
         foreach (var r in rows)
         {
             sb.Append(Inv($"{r.Index},{r.ToGroup},{(r.Cold ? 1 : 0)},{F(r.GroupSwitchMs)},{F(r.ExecMs)},{F(r.LoadedMs)},{F(r.LastLayoutMs)},{r.LayoutPasses},{F(r.TreeFollowMs)},"))
@@ -726,7 +734,7 @@ internal static class GroupSwitchMeasure
               .Append(Inv($"{F(r.LastPaintAfterSwitchMs)},{r.Enumerates},{(r.Settled ? 1 : 0)},"))
               .Append(Inv($"{r.GcToLoaded[0]},{r.GcToLoaded[1]},{r.GcToLoaded[2]},{r.GcToSettled[0]},{r.GcToSettled[1]},{r.GcToSettled[2]},"))
               .Append(Inv($"{r.Opened},{F(r.IdleMs)},{r.SyncPasses},{r.FollowRows},{F(r.FollowMs)},{r.FollowSteps},{r.FollowDepth},{r.FollowLoads},"))
-              .Append(Inv($"{r.Stalls},{F(r.StallMaxMs)},{r.StallMaxKey},{r.LongOps},{F(r.LongOpMaxMs)},{r.LongOpMaxKey},{r.MemKey}\n"));
+              .Append(Inv($"{(r.SideShown ? 1 : 0)},{r.Stalls},{F(r.StallMaxMs)},{r.StallMaxKey},{r.LongOps},{F(r.LongOpMaxMs)},{r.LongOpMaxKey},{r.MemKey}\n"));
         }
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
     }
@@ -781,7 +789,7 @@ internal static class GroupSwitchMeasure
         Line("GC gen0 (Loaded まで)", r => r.GcToLoaded[0]);
         Line("GC gen1 (Loaded まで)", r => r.GcToLoaded[1]);
         Line("GC gen2 (Loaded まで)", r => r.GcToLoaded[2]);
-        if (options.Side == "tree")
+        if (options.Side is "tree" or "per-group")
         {
             Line("ツリーの追従 (15 ms 刻み)", r => r.TreeFollowMs);
         }
@@ -796,7 +804,11 @@ internal static class GroupSwitchMeasure
         Console.WriteLine(Inv($"    group.switch.idle の行のある切り替え {rows.Count(r => !double.IsNaN(r.IdleMs))} / {rows.Count}。") +
                           Inv($"そのうち次の切り替えの後に書かれた行 (時刻の窓で分けると隣に付いた行) {IdleMisplaced}、どの切り替えにも当たらない行 {IdleUnmatched}"));
         Line("sync.passes", r => r.SyncPasses);
-        if (options.Side == "tree")
+        if (options.Side == "per-group")
+        {
+            PrintPerGroup(rows);
+        }
+        if (options.Side is "tree" or "per-group")
         {
             Line("tree.follow (製品の計測)", r => r.FollowMs);
             Line("tree.follow の手数", r => r.FollowRows == 0 ? double.NaN : r.FollowSteps);
@@ -823,13 +835,13 @@ internal static class GroupSwitchMeasure
         }
 
         // 開いた枝の数 (表示したことのある親タブの数) ごとの idle までの時間: 訪れた親タブが増えるにつれて伸びるか
-        Console.WriteLine("    開いた枝の数ごとの group.switch.idle (中央値 / 最大、件数)" + (options.Side == "tree" ? "、tree.follow (中央値)" : ""));
+        Console.WriteLine("    開いた枝の数ごとの group.switch.idle (中央値 / 最大、件数)" + (options.Side is "tree" or "per-group" ?"、tree.follow (中央値)" : ""));
         foreach (var bucket in rows.GroupBy(r => r.Opened).OrderBy(b => b.Key))
         {
             var idle = bucket.Select(r => r.IdleMs).Where(v => !double.IsNaN(v)).ToList();
             var follow = bucket.Select(r => r.FollowMs).Where(v => !double.IsNaN(v)).ToList();
             Console.WriteLine(Inv($"      {bucket.Key,2}: {F(Percentile(idle, 50)),7} / {F(idle.Count > 0 ? idle.Max() : double.NaN),7} ({idle.Count})") +
-                              (options.Side == "tree" ? Inv($"   {F(Percentile(follow, 50)),7}") : ""));
+                              (options.Side is "tree" or "per-group" ? Inv($"   {F(Percentile(follow, 50)),7}") : ""));
         }
         // 2 周目以降を、切り替えの順番 (10 回ずつ) で: 走りの後ろほど伸びるか
         if (later.Count >= 20)
@@ -840,6 +852,22 @@ internal static class GroupSwitchMeasure
                 var idle = chunk.Select(r => r.IdleMs).Where(v => !double.IsNaN(v)).ToList();
                 Console.WriteLine(Inv($"      切り替え {chunk[0].Index,3}〜{chunk[^1].Index,3}: {F(Percentile(idle, 50)),7}"));
             }
+        }
+    }
+
+    /// <summary>per-group: 切り替え先で左ペインが出ている回 (出す) と隠れている回 (隠す) を別々に。追従の待ち (tree_follow_ms) は隠す側で無いはず。</summary>
+    private static void PrintPerGroup(List<SwitchRow> rows)
+    {
+        foreach (var (label, shown) in new[] { ("切り替え先で左ペインを出す", true), ("切り替え先で左ペインを隠す", false) })
+        {
+            var set = rows.Where(r => r.SideShown == shown).ToList();
+            string Stats(Func<SwitchRow, double> f)
+            {
+                var v = set.Select(f).Where(x => !double.IsNaN(x)).ToList();
+                return Inv($"{F(Percentile(v, 50)),7} / {F(v.Count > 0 ? v.Max() : double.NaN),7}");
+            }
+            Console.WriteLine($"    [{label}] {set.Count} 回 (中央値 / 最大): group.switch {Stats(r => r.GroupSwitchMs)}、idle {Stats(r => r.IdleMs)}、" +
+                              $"Loaded {Stats(r => r.LoadedMs)}、追従の待ち {Stats(r => r.TreeFollowMs)} (待った回 {set.Count(r => !double.IsNaN(r.TreeFollowMs))})");
         }
     }
 
@@ -895,6 +923,9 @@ internal static class GroupSwitchMeasure
 
         /// <summary>この切り替えの後に表示したことのある親タブの数 (ツリーで開いた枝の数)。</summary>
         public int Opened { get; init; }
+
+        /// <summary>切り替え先の親タブで左ペインが出ているか (<c>MainViewModel.SidePaneShown</c>)。</summary>
+        public bool SideShown { get; init; }
         public double IdleMs { get; set; } = double.NaN;
         public int SyncPasses { get; set; }
         public int FollowRows { get; set; }

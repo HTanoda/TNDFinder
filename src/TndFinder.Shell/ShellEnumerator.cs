@@ -29,8 +29,12 @@ public sealed class ShellEnumerator : IFolderEnumerator
     public async IAsyncEnumerable<ListingEntry> EnumerateAsync(string path, [EnumeratorCancellation] CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var target = (path ?? string.Empty).Trim();
+        var target = PathNormalizer.TrimPath(path);
         var kind = PathNormalizer.Classify(target);
+        if (kind == PathKind.Special)
+        {
+            target = target.Trim();
+        }
 
         if (kind == PathKind.Special && KnownPaths.TryResolve(target, out var resolved))
         {

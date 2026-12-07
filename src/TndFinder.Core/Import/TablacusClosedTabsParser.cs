@@ -17,7 +17,10 @@ public static class TablacusClosedTabsParser
         foreach (var item in root.Elements("Item"))
         {
             var lines = item.Value
-                .Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries)
+                // TrimEntries は名前の末尾の全角スペースまで削る (別のフォルダーを指す)。パスの前後だけを整える
+                .Select(Paths.PathNormalizer.TrimPath)
+                .Where(line => line.Length > 0)
                 .ToList();
             if (lines.Count == 0) continue;
             result.Add((lines[0], lines.Skip(1).ToList()));

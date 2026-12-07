@@ -176,6 +176,12 @@ public sealed class ListSettings
     /// </summary>
     public string DatedFolderPrefix { get; set; } = Paths.DatedFolderName.DefaultFormat;
 
+    /// <summary>
+    /// 一覧の何も無い所 (矩形選択が始まる所と同じ決まり。右クリックのメニューの決まりとは、文字の空のセルの扱いが違う) のダブルクリックで、上のフォルダーへ移る
+    /// (既定はオフ = 何もしない・行の上なら項目を開く。JSON のキーは <c>list.doubleClickBlankGoesUp</c>)。押す時に読むので反映は要らない。
+    /// </summary>
+    public bool DoubleClickBlankGoesUp { get; set; }
+
     /// <summary>密度の値から行の高さ: "Compact" (前後の空白と大小を無視) なら <see cref="CompactRowHeight"/>、それ以外は <see cref="NormalRowHeight"/>。</summary>
     public static double RowHeightFor(string? density) =>
         string.Equals(density?.Trim(), "Compact", StringComparison.OrdinalIgnoreCase) ? CompactRowHeight : NormalRowHeight;
@@ -198,6 +204,9 @@ public sealed class TreeSettings
     public bool Visible { get; set; } = true;
     public int Width { get; set; } = DefaultWidth;
     public bool FollowActiveTab { get; set; } = true;
+
+    /// <summary>左ペインの表示 / 非表示を親タブごとに覚える (R07、既定 false)。</summary>
+    public bool PerGroupVisible { get; set; }
 
     /// <summary>
     /// 追従で、ネットワーク ドライブのまだ読んでいないフォルダーも読みながら経路をたどる (Task 6 / F21、既定 true)。
@@ -238,6 +247,8 @@ public sealed class FeatureSettings
     public bool StatusBar { get; set; } = true;
     public bool FilterBar { get; set; } = true;
     public bool UndoCloseTab { get; set; } = true;
+    /// <summary>ペインごとのアドレス欄も出す (R09。JSON の鍵は paneAddressRows)。既定はオフ (上の行だけを出す)。</summary>
+    public bool PaneAddressRows { get; set; }
 }
 
 public sealed class PortabilitySettings

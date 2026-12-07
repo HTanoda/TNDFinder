@@ -156,11 +156,46 @@ public class KeymapTests
     }
 
     [Fact]
+    public void Default_PaneSwap_IsCtrlF6AndCtrlShiftF6()
+    {
+        Assert.Equal(CommandIds.PaneSwapNext, Keymap.Default.CommandFor("Ctrl+F6"));
+        Assert.Equal(CommandIds.PaneSwapPrev, Keymap.Default.CommandFor("Ctrl+Shift+F6"));
+    }
+
+    [Fact]
+    public void Default_PaneSwapKeys_AreNotBoundToAnotherCommand()
+    {
+        foreach (var gesture in new[] { "Ctrl+F6", "Ctrl+Shift+F6" })
+        {
+            var owners = Keymap.Default.Bindings.Where(b => b.Value.Contains(gesture)).Select(b => b.Key).ToList();
+            Assert.Single(owners);
+        }
+        Assert.Equal(CommandIds.PaneCycle, Keymap.Default.CommandFor("F6"));
+    }
+
+    [Fact]
+    public void CommandIds_All_ContainsPaneSwap()
+    {
+        Assert.Contains(CommandIds.PaneSwapNext, CommandIds.All);
+        Assert.Contains(CommandIds.PaneSwapPrev, CommandIds.All);
+    }
+
+    [Fact]
     public void Default_NewDatedFolder_IsCtrlShiftD()
     {
         Assert.Equal(new[] { "Ctrl+Shift+D" }, Keymap.Default.Bindings[CommandIds.ListNewDatedFolder]);
         Assert.Equal(CommandIds.ListNewDatedFolder, Keymap.Default.CommandFor("Ctrl+Shift+D"));
         Assert.Equal(CommandIds.ListNewFolder, Keymap.Default.CommandFor("Ctrl+Shift+N"));
+    }
+
+    [Fact]
+    public void Default_Delete_IsDeleteAndCtrlD()
+    {
+        // Ctrl+D はエクスプローラーの削除と同じ。ペインの切り替え (Ctrl+D1 = Ctrl+1) とは別のキー
+        Assert.Equal(new[] { "Delete", "Ctrl+D" }, Keymap.Default.Bindings[CommandIds.ListDelete]);
+        Assert.Equal(CommandIds.ListDelete, Keymap.Default.CommandFor("Ctrl+D"));
+        Assert.Equal(CommandIds.Pane1, Keymap.Default.CommandFor("Ctrl+D1"));
+        Assert.Equal(CommandIds.ListNewDatedFolder, Keymap.Default.CommandFor("Ctrl+Shift+D"));
     }
 
     [Fact]
@@ -205,5 +240,98 @@ public class KeymapTests
 
         Assert.Null(keymap.FirstGesture(CommandIds.EditUndo));
         Assert.Null(keymap.FirstGesture("no.such.command"));
+    }
+
+    private static Keymap Overrides(string command, params string[] gestures) =>
+        new(new Dictionary<string, IReadOnlyList<string>> { [command] = gestures });
+
+    [Fact]
+    public void Merge_UserEntryEqualToAFormerDefault_UsesTheCurrentDefault()
+    {
+        var merged = Keymap.Default.Merge(Overrides(CommandIds.ListDelete, "Delete"));
+
+        Assert.Equal(new[] { "Delete", "Ctrl+D" }, merged.Bindings[CommandIds.ListDelete]);
+        Assert.Equal(CommandIds.ListDelete, merged.CommandFor("Ctrl+D"));
+        Assert.Equal(CommandIds.ListDelete, merged.CommandFor("Delete"));
+    }
+
+    [Fact]
+    public void Merge_FormerDefaultEntry_IsComparedIgnoringCaseOrderAndSpaces()
+    {
+        var merged = Keymap.Default.Merge(Overrides(CommandIds.ListDelete, "delete "));
+
+        Assert.Equal(CommandIds.ListDelete, merged.CommandFor("Ctrl+D"));
+    }
+
+    [Fact]
+    public void Merge_FormerDefaultEntry_DoesNotStripThatGestureFromTheDefault()
+    {
+        var merged = Keymap.Default.Merge(Overrides(CommandIds.ListDelete, "Delete"));
+
+        Assert.Contains("Delete", merged.Bindings[CommandIds.ListDelete]);
+    }
+
+    [Fact]
+    public void Merge_UserBoundCtrlDElsewhere_KeepsTheUsersBinding()
+    {
+        var overrides = new Keymap(new Dictionary<string, IReadOnlyList<string>>
+        {
+            [CommandIds.ListDelete] = new[] { "Delete" },
+            [CommandIds.TabClose] = new[] { "Ctrl+D" },
+        });
+
+        var merged = Keymap.Default.Merge(overrides);
+
+        Assert.Equal(CommandIds.TabClose, merged.CommandFor("Ctrl+D"));
+        Assert.Equal(new[] { "Delete" }, merged.Bindings[CommandIds.ListDelete]);
+    }
+
+    public static TheoryData<string[]> DifferentEntries => new()
+    {
+        new[] { "Delete", "Shift+Delete" },
+        Array.Empty<string>(),
+        new[] { "F8" },
+    };
+
+    [Theory]
+    [MemberData(nameof(DifferentEntries))]
+    public void Merge_UserEntryDifferentFromFormerDefault_StillWins(string[] gestures)
+    {
+        var merged = Keymap.Default.Merge(Overrides(CommandIds.ListDelete, gestures));
+
+        Assert.Equal(gestures, merged.Bindings[CommandIds.ListDelete]);
+        Assert.NotEqual(CommandIds.ListDelete, merged.CommandFor("Ctrl+D"));
+    }
+
+    [Fact]
+    public void Merge_FullDumpOfThe0_2_Defaults_GetsCtrlD()
+    {
+        // 前の版の「keymap.json を開く」が書いた形: 全部の行 + list.delete だけ Delete のみ
+        var dump = Keymap.Default.Bindings.ToDictionary(kv => kv.Key, kv => kv.Value);
+        dump[CommandIds.ListDelete] = new[] { "Delete" };
+
+        var merged = Keymap.Default.Merge(new Keymap(dump));
+
+        Assert.Equal(CommandIds.ListDelete, merged.CommandFor("Ctrl+D"));
+        foreach (var (command, gestures) in Keymap.Default.Bindings)
+        {
+            Assert.Equal(gestures, merged.Bindings[command]);
+        }
+    }
+
+    [Fact]
+    public void FormerDefaults_NeverEqualTheCurrentDefault()
+    {
+        foreach (var (command, formers) in DefaultKeymap.FormerDefaults)
+        {
+            Assert.Contains(command, CommandIds.All);
+            var current = Keymap.Default.Bindings[command];
+            foreach (var former in formers)
+            {
+                Assert.False(
+                    new HashSet<string>(former, StringComparer.OrdinalIgnoreCase).SetEquals(current),
+                    $"{command}: a former default equals the current default");
+            }
+        }
     }
 }

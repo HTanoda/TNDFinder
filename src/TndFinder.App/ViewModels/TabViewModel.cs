@@ -30,6 +30,10 @@ public sealed partial class TabViewModel : ObservableObject
     [ObservableProperty]
     private bool _isActive;
 
+    /// <summary>絞り込みが効いている (R09 設計書 5.5)。タブの印 (FilterGlyph) が見る。</summary>
+    [ObservableProperty]
+    private bool _hasFilter;
+
     [ObservableProperty]
     private ListingStatus _status = ListingStatus.Empty;
 
@@ -55,6 +59,7 @@ public sealed partial class TabViewModel : ObservableObject
 
     private readonly MainViewModel? _main;
     private BreadcrumbViewModel? _breadcrumb;
+    private BreadcrumbViewModel? _paneBreadcrumb;
 
     // アイコンの入口: サービスがつながっていればその IconProvider (既知フォルダーの表を持つ物。製品では App.Icons と同じ)、無ければ代わりの 1 つ
     private Services.IconProvider Icons => _main?.Services?.Icons ?? Services.IconProvider.Current;
@@ -88,6 +93,18 @@ public sealed partial class TabViewModel : ObservableObject
 
     /// <summary>このタブのアドレスバー。最初に引かれたとき (ペインのアクティブなタブになったとき) に作る。</summary>
     public BreadcrumbViewModel Breadcrumb => _breadcrumb ??= new BreadcrumbViewModel(this, _main);
+
+    /// <summary>
+    /// ペインの中のアドレスの行のための、2 つ目のアドレスバー (R09 設計書 7.1 の案 B)。窓の上の行 (<see cref="Breadcrumb"/>) とは、編集・候補・「+」が別。
+    /// 共有するのは、タブの場所と一覧の絞り込みだけ。最初に引かれたときに作る。
+    /// </summary>
+    public BreadcrumbViewModel PaneBreadcrumb => _paneBreadcrumb ??= new BreadcrumbViewModel(this, _main, paneRow: true);
+
+    /// <summary>2 つ目のアドレスバーを作ったか (確認用)。</summary>
+    internal bool HasPaneBreadcrumb => _paneBreadcrumb is not null;
+
+    /// <summary>同じタブのもう片方のアドレスバー (作られていなければ null。引いて作らない)。</summary>
+    internal BreadcrumbViewModel? OtherBreadcrumb(BreadcrumbViewModel self) => ReferenceEquals(self, _breadcrumb) ? _paneBreadcrumb : _breadcrumb;
 
     public Guid Id { get; }
 
@@ -131,9 +148,21 @@ public sealed partial class TabViewModel : ObservableObject
         }
         var list = new FileListViewModel(main, this, services);
         RefreshRequested += (_, _) => list.Refresh();
+        // 一覧はタブと同じ寿命 (一覧もタブを持つ)。購読を外す場面は無い
+        list.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FileListViewModel.FilterText))
+            {
+                HasFilter = ComputeHasFilter();
+            }
+        };
         List = list;
+        HasFilter = ComputeHasFilter();
         return list;
     }
+
+    /// <summary>絞り込みが効いているか (R09 設計書 5.5): 一覧が在れば今の文字、無ければ (まだ 1 回も表示していないタブ) 保存して在る文字。</summary>
+    private bool ComputeHasFilter() => ListingFilter.IsEffective(List is { } list ? list.FilterText : Model.View?.Filter);
 
     internal void Sync(TabModel model, bool isActive)
     {
@@ -143,8 +172,10 @@ public sealed partial class TabViewModel : ObservableObject
         IsPinned = model.Pinned;
         IsLocked = model.Locked;
         IsActive = isActive;
+        HasFilter = ComputeHasFilter();
         // 履歴の位置だけが変わる移動 (同じパスが履歴に 2 回ある) でも戻る / 進むの可否を合わせ直す
         _breadcrumb?.Refresh();
+        _paneBreadcrumb?.Refresh();
     }
 
     /// <summary>
@@ -157,10 +188,10 @@ public sealed partial class TabViewModel : ObservableObject
         {
             return "";
         }
-        var trimmed = path.Trim().TrimEnd('\\', '/');
+        var trimmed = TndFinder.Core.Paths.PathNormalizer.TrimPath(path).TrimEnd('\\', '/');
         if (trimmed.Length == 0)
         {
-            return path.Trim();
+            return TndFinder.Core.Paths.PathNormalizer.TrimPath(path);
         }
         var name = Path.GetFileName(trimmed);
         if (!string.IsNullOrEmpty(name))

@@ -23,7 +23,7 @@ namespace UiShots.Scenes;
 /// help-shots (ヘルプ メニュー 0.3.4 Task 4・5、設計書 2026-11-22 の 5.4): 「使い方」の 11 項目の絵を作る (0.4.0 で「検索の窓」の絵を、0.5.0 でスポットライトの絵 spotlight.png を、0.6.0 で兄弟フォルダーのメニューの絵 sibling-menu.png を足した)。名指ししたときだけ走る
 /// (<see cref="SceneCatalog.OnDemand"/>)。ライトの回だけ、<c>--out</c> へ <c>src/TndFinder.App/Assets/Help/</c> と同じ名前の PNG を書く
 /// (2 倍で撮り、192 DPI。窓の全体の絵のほかは、幅 720 DIP 以下に切り出す)。<c>Assets/Help/</c> へ写すのは人 (か、実装者) が行う。
-/// 写る名前は、この場面が作業フォルダーの下に作る架空の木 (<c>…\部内\共有\業務\2026年度</c>。中身は <see cref="Fixture"/> と同じ名前) と、
+/// 写る名前は、この場面が作業フォルダーの下に作る架空の木 (<c>…\本社\…\部内\共有\業務\2026年度</c>。窓の幅の上の行に一時フォルダーの段が見えない深さ。中身は <see cref="Fixture"/> と同じ名前) と、
 /// 架空のドライブ (<see cref="BarFixture"/>)、検索の窓の行に出す架空のパス (<c>K:\…</c>。背後に開くだけで読みに行かない) だけ。ペインのタブをその木へ移して撮り、終わりに元の場所へ戻して、作った木を消す
 /// (タブの名前とアドレスの行に、一時フォルダーの名前を写さないため。Task 5)。隠しファイルの表示は、撮る間だけ既定 (オフ) にする。
 /// ツリーの「デスクトップ」の行は、確認用のフォルダーから読む (利用者のデスクトップは読まない。ツリーの追従は止める)。
@@ -69,13 +69,17 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
         var added = new List<GroupModel>();
         var addedFavorites = new List<Favorite>();
         var group = main.ActiveGroup!.Model;
-        // 架空の木: 作業フォルダー (TndFinder-UiShots-…) の下。見える末尾の 3 段が「共有」「業務」「2026年度」になるように深くする
+        // 架空の木: 作業フォルダー (TndFinder-UiShots-…) の下。末尾は「共有」「業務」「2026年度」。
+        // 窓の幅の上の行 (R09) は段を多く出すので、一時フォルダーの段 (Local・Temp・作業フォルダー) が見えないように深くする
         var work = Path.Combine(Path.GetDirectoryName(context.Fixture.Root)!, "help-shots");
-        var office = Path.Combine(work, "部内", "共有", "業務");
+        var office = Path.Combine(work, "全社共通", "東京本部", "第二事業部", "企画推進室", "本社", "東日本支社","管理本部", "総務部", "業務課", "第一係", "部内", "共有", "業務");
         var year = Path.Combine(office, "2026年度");
+        var paneRowsBefore = main.Settings.Features.PaneAddressRows;
         try
         {
             // ---- 準備: 架空の木を作り、1 つ目の親タブのタブをそこへ移す。隠しファイルの表示を既定 (オフ) にする ----
+            // ペインの行は既定 (オフ) で撮る (共有の窓の設定に頼らない)。アドレスの行は、窓の上部の 1 行だけが写る
+            AddressRows.SetPaneRows(main, window, false);
             Fixture.Create(year);
             var fixtureRoot = Path.TrimEndingDirectorySeparator(context.Fixture.Root);
             foreach (var p in main.ActiveGroup!.Panes)
@@ -112,7 +116,9 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
                 ReadmeShots(context, work, year, opened, renamed, added, addedFavorites);
                 return;
             }
-            if (Full(context) is not { } full)
+            Isolation.Check(main.ActiveGroup!.Panes.All(p => !AddressRows.PaneRow(ViewOf(context, p)).IsVisible),
+                $"{Name}: ペインの中にアドレスの行が出ていない (設定「ペインごとのアドレス欄も出す」はオフ)");
+            if (!CrumbsAreFake(context, work, "overview.png", Name) || Full(context) is not { } full)
             {
                 return;
             }
@@ -132,30 +138,19 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
             Save(context, RenderMenu(main.Toolbar.BuildSplitMenu().Select(MenuBuilder.ToMenuItem)), "split-menu.png");
 
             // ---- 2 の続き. スポットライト (0.5.0): 2 × 2 の親タブで入れて、ペインの帯と全面のペインを窓の全体で写す。写したら切る ----
-            // 全面のペインはパンくずが広く、一時フォルダーの段 (Local・Temp・作業フォルダー) まで見える。写す間だけ、アクティブなタブを深い架空の木
-            // (末尾は同じ「2026年度」) へ移し、見えている段が架空の名前だけであることを確かめてから写す
+            // 架空の木は深いので (上の準備)、上の行に見える段は架空の名前だけ。写す前に確かめる
             Isolation.Check(!main.IsSpotlight && main.ActiveGroup!.Panes.Count >= 2, $"help-shots: スポットライトは切れていて、親タブのペインは 2 つ以上 ({main.ActiveGroup!.Panes.Count})");
-            var spotTab = pane.ActiveTab!.Model;
-            var deepYear = Path.Combine(work, "本社", "東日本支社", "管理本部", "総務部", "業務課", "第一係", "部内", "共有", "業務", "2026年度");
-            Fixture.Create(deepYear);
-            service.Navigate(spotTab, deepYear);
             main.ToggleSpotlight();
             main.Toolbar.Refresh();
             Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
             Ui.WaitFor(400);
             Isolation.Check(main.IsSpotlight && main.ShowsPaneStrip, $"help-shots: スポットライトが入り、ペインの帯が出る (IsSpotlight {main.IsSpotlight}、ShowsPaneStrip {main.ShowsPaneStrip})");
-            var crumbs = VisibleCrumbs(view);
-            var fake = Path.GetRelativePath(work, deepYear).Split(Path.DirectorySeparatorChar);
-            var real = crumbs.Where(t => !fake.Contains(t)).ToList();
-            var spotOk = Isolation.Check(crumbs.Count > 0 && real.Count == 0,
-                $"help-shots: スポットライトの絵のパンくずに見える段は架空の名前だけ ([{string.Join(" / ", crumbs)}]、架空でない段 {real.Count} 個)");
-            if (spotOk && Full(context) is { } spot)
+            if (CrumbsAreFake(context, work, "spotlight.png", Name) && Full(context) is { } spot)
             {
                 Save(context, spot, "spotlight.png");
             }
             main.ToggleSpotlight();
             main.Toolbar.Refresh();
-            service.Navigate(spotTab, year);
             Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
             Ui.WaitFor(300);
 
@@ -187,14 +182,27 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
             var c = Offset(card, root);
             Save(context, Crop(grouped, new Rect(c.X - 4, c.Y - 4, Math.Min(720, card.ActualWidth + 8), Math.Min(card.ActualHeight + 8, 420))), "list-groups.png");
             list.SetGroupBy(null);
-            list.FilterText = "*.xlsx";
+            Ui.WaitFor(300);
+            // 絞り込みの欄は窓の上部の行の右端 (R09)。欄と絞り込んだ一覧を幅 720 の中に入れるため、右上のペインをアクティブにして絞り込み、
+            // 上の行の上端から、そのペインのカードの上端 + 200 までを、カードの左端から窓の右端まで切る (タブの漏斗の印も写る)
+            var filterPane = main.ActiveGroup!.Panes
+                .OrderBy(p => Offset(Card(ViewOf(context, p)), root).Y).ThenByDescending(p => Offset(Card(ViewOf(context, p)), root).X).First();
+            service.ActivatePane(filterPane.Model);
+            Ui.WaitFor(300);
+            var filterList = filterPane.ActiveTab!.List!;
+            filterList.FilterText = "*.xlsx";
             Ui.WaitFor(500);
-            if (Full(context) is not { } filtered)
+            var topRow = AddressRows.TopRow(window);
+            var fCard = Card(ViewOf(context, filterPane));
+            var fc = Offset(fCard, root);
+            var rowTop = Offset(topRow, root).Y;
+            if (!CrumbsAreFake(context, work, "list-filter.png", Name) || Full(context) is not { } filtered)
             {
                 return;
             }
-            Save(context, Crop(filtered, new Rect(c.X - 4, c.Y - 4, Math.Min(720, card.ActualWidth + 8), 200)), "list-filter.png");
-            list.FilterText = "";
+            Save(context, Crop(filtered, new Rect(fc.X - 4, rowTop, Math.Min(720, root.ActualWidth - fc.X + 4), fc.Y + 200 - rowTop)), "list-filter.png");
+            filterList.FilterText = "";
+            service.ActivatePane(pane.Model);
             Ui.WaitFor(300);
 
             // ---- 5 の続き. 兄弟フォルダーのメニュー (0.6.0): 「業務」の「›」のメニュー。製品と同じ行づくり (BuildSiblingRows → SiblingMenuItems) に架空の 4 つを渡し、開かずに描く ----
@@ -384,14 +392,22 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
                     service.RenameGroup(g, name);
                 }
             });
-            Cleanup("絞り込みとグループ化を戻す", () =>
+            Cleanup("絞り込みとグループ化とアクティブなペインを戻す", () =>
             {
                 if (pane.ActiveTab?.List is { } list)
                 {
-                    list.FilterText = "";
                     list.SetGroupBy(null);
                 }
+                foreach (var p in main.ActiveGroup?.Panes ?? [])
+                {
+                    if (p.ActiveTab?.List is { } l)
+                    {
+                        l.FilterText = "";
+                    }
+                }
+                service.ActivatePane(pane.Model);
             });
+            Cleanup("ペインごとのアドレスの行の設定を戻す", () => AddressRows.SetPaneRows(main, window, paneRowsBefore));
             Cleanup("切り取りの印と設定 ▾ の口を戻す", () =>
             {
                 main.Toolbar.OpenImportExport = importBefore;
@@ -502,15 +518,7 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
             Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
             Ui.WaitFor(600);
         }
-        bool CrumbsAreFake(string what)
-        {
-            var shown = main.IsSpotlight ? [main.ActivePane!] : main.ActiveGroup!.Panes.ToList();
-            var crumbs = shown.SelectMany(p => VisibleCrumbs(ViewOf(context, p))).ToList();
-            var fake = shown.SelectMany(p => Path.GetRelativePath(work, p.ActiveTab!.Model.IntendedPath).Split(Path.DirectorySeparatorChar)).ToHashSet();
-            var real = crumbs.Where(t => !fake.Contains(t)).ToList();
-            return Isolation.Check(crumbs.Count > 0 && real.Count == 0,
-                $"{Name}: {what} のパンくずに見える段は架空の名前だけ ([{string.Join(" / ", crumbs)}]、架空でない段 {real.Count} 個)");
-        }
+        bool CrumbsAreFake(string what) => HelpShotsScene.CrumbsAreFake(context, work, what, Name);
         BitmapSource Overlay(BitmapSource full, Rect area, BitmapSource menu, Point at)
         {
             var visual = new DrawingVisual();
@@ -575,30 +583,25 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
         var splitAt = new Point(sp.X, sp.Y + split!.ActualHeight);
         Save(context, Overlay(full, new Rect(0, titleBar.ActualHeight, 424, splitAt.Y + splitMenu.Height + 20 - titleBar.ActualHeight), splitMenu, splitAt), "split-menu.png");
 
-        // ---- アドレスの行 + 「›」のメニュー。メニューは製品と同じく、押した「›」の下に左端をそろえて置く (PlacementMode.Bottom)。ペインの縁の線は写さない ----
-        var view = ViewOf(context, panes[0]);
-        var bar = (FrameworkElement)view.FindName("Breadcrumb")!;
+        // ---- アドレスの行 + 「›」のメニュー。窓の上部の行 (R09) の「›」。メニューは製品と同じく、押した「›」の下に左端をそろえて置く (PlacementMode.Bottom)。
+        // 上の行の幅いっぱいを、行の上端からメニューの下まで切る ----
+        var bar = AddressRows.TopBar(context.Window);
         var chevron = Descendants<Button>(bar).FirstOrDefault(b => b.Name == "ChevronButton" && b.IsVisible && b.DataContext is Crumb { Label: "業務" });
-        if (!Isolation.Check(chevron is not null, $"{Name}: 左上のペインのパンくずに「業務」の「›」が見える"))
+        if (!Isolation.Check(ReferenceEquals(main.ActivePane, panes[0]) && chevron is not null, $"{Name}: 左上のペインがアクティブで、上の行のパンくずに「業務」の「›」が見える"))
         {
             return;
         }
         var menu = SiblingMenu();
         var ch = Offset(chevron!, root);
         var menuAt = new Point(ch.X, ch.Y + chevron!.ActualHeight);
-        var card = Card(view);
-        var c0 = Offset(card, root);
-        var top = Offset(bar, root).Y - 3;
-        Save(context, Overlay(full, new Rect(c0.X + 3, top, card.ActualWidth - 6, menuAt.Y + menu.Height + 10 - top), menu, menuAt), "breadcrumb-siblings.png");
+        var topRow = AddressRows.TopRow(context.Window);
+        var top = Offset(topRow, root).Y;
+        Save(context, Overlay(full, new Rect(0, top, topRow.ActualWidth, menuAt.Y + menu.Height + 10 - top), menu, menuAt), "breadcrumb-siblings.png");
 
         // ---- 検索の窓 (背後の窓は写さない) ----
         PaletteShot(context, opened, margin: -1);
 
-        // ---- スポットライト: 帯と一覧の上のほうだけを写す。全面のペインはパンくずが広いので、深い架空の木へ移してから撮る (help-shots と同じ) ----
-        var spotTab = panes[0].ActiveTab!.Model;
-        var deep = Path.Combine(work, "本社", "東日本支社", "管理本部", "総務部", "業務課", "第一係", "部内", "共有", "業務", "2026年度");
-        Fixture.Create(deep);
-        service.Navigate(spotTab, deep);
+        // ---- スポットライト: 帯と一覧の上のほうだけを写す (架空の木は深いので、上の行に見える段は架空の名前だけ。help-shots と同じ) ----
         main.ToggleSpotlight();
         main.Toolbar.Refresh();
         Settle();
@@ -608,7 +611,6 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
         }
         main.ToggleSpotlight();
         main.Toolbar.Refresh();
-        service.Navigate(spotTab, year);
         Settle();
 
         // ---- hero.png: 左 1 + 右 2 の「会議の準備」 ----
@@ -702,7 +704,23 @@ internal sealed class HelpShotsScene(bool readme = false) : IScene
         }
     }
 
-    /// <summary>ペインのパンくずで見えている段 (先頭側の隠した段を除く) の文字。</summary>
+    /// <summary>
+    /// 絵に写るパンくずの確かめ (R09): 窓の上部の行のパンくずが 1 段以上見えていて、それと、見えているペインの行 (設定で出ていれば) の段の全部が、
+    /// 架空の木 (<paramref name="work"/> の下の、見えているペインの今のタブの道) の名前だけか。
+    /// </summary>
+    private static bool CrumbsAreFake(SceneContext context, string work, string what, string scene)
+    {
+        var main = context.Main;
+        var shown = main.IsSpotlight ? [main.ActivePane!] : main.ActiveGroup!.Panes.ToList();
+        var top = VisibleCrumbs(AddressRows.TopBar(context.Window));
+        var inPanes = shown.SelectMany(p => VisibleCrumbs(ViewOf(context, p))).ToList();
+        var fake = shown.SelectMany(p => Path.GetRelativePath(work, p.ActiveTab!.Model.IntendedPath).Split(Path.DirectorySeparatorChar)).ToHashSet();
+        var real = top.Concat(inPanes).Where(t => !fake.Contains(t)).ToList();
+        return Isolation.Check(top.Count > 0 && real.Count == 0,
+            $"{scene}: {what} のパンくずに見える段は架空の名前だけ (上の行 [{string.Join(" / ", top)}]、ペインの行 [{string.Join(" / ", inPanes)}]、架空でない段 {real.Count} 個)");
+    }
+
+    /// <summary>パンくず (ペインの表示か、窓の上部の行) で見えている段 (先頭側の隠した段を除く) の文字。行が出ていなければ空。</summary>
     private static List<string> VisibleCrumbs(FrameworkElement view)
     {
         var panel = Descendants<BreadcrumbPanel>(view).FirstOrDefault(p => p.IsVisible);

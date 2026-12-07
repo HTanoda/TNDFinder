@@ -27,11 +27,12 @@ public static class PathNormalizer
     /// </summary>
     public static string Normalize(string path, DriveMap? map)
     {
-        var trimmed = (path ?? string.Empty).Trim();
+        var trimmed = TrimPath(path);
         var kind = Classify(trimmed);
         if (kind is PathKind.Special or PathKind.Invalid)
         {
-            return trimmed;
+            // パスではない (特殊な名前・不正な値) ので、前後の空白をすべて除く (今までどおり。「PC」の後ろに全角スペースを打っても通る)
+            return trimmed.Trim();
         }
 
         var s = Canonicalize(trimmed, kind);
@@ -53,15 +54,23 @@ public static class PathNormalizer
         return string.Equals(Normalize(a, map), Normalize(b, map), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// パスの前後から、パスの一部ではない空白を除く。末尾で除くのは半角スペース・タブ・改行だけ。全角スペースなどは最後の名前の一部でありうる
+    /// (Win32 が名前の末尾から落とすのは半角スペースとピリオドだけ)。<c>string.Trim()</c> は全角スペースまで削り、別のフォルダーを指してしまう。
+    /// 既に在る物のパスを整えるときは、<c>Trim()</c> ではなくこれを使う。
+    /// </summary>
+    public static string TrimPath(string? path) => (path ?? string.Empty).TrimStart().TrimEnd(' ', '\t', '\r', '\n');
+
     public static PathKind Classify(string path)
     {
-        var s = (path ?? string.Empty).Trim();
+        var s = TrimPath(path);
         if (s.Length == 0)
         {
             return PathKind.Invalid;
         }
 
-        if (IsSpecial(s))
+        // 特殊な名前の照合だけは、前後の空白をすべて除いて比べる (名前の末尾を守るのは、ドライブと UNC のパスだけ)
+        if (IsSpecial(s.Trim()))
         {
             return PathKind.Special;
         }
@@ -84,7 +93,7 @@ public static class PathNormalizer
     /// <summary>K:\a\b は K:\、\\s\share\x は \\s\share。Special / Invalid は null。</summary>
     public static string? RootOf(string path)
     {
-        var s = (path ?? string.Empty).Trim();
+        var s = TrimPath(path);
         var kind = Classify(s);
         switch (kind)
         {

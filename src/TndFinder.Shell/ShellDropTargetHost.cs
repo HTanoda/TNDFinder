@@ -134,6 +134,12 @@ public sealed class ShellDropTargetHost : IDisposable, IDropTarget
     /// </summary>
     internal Func<string, IDropTarget?>? TargetOverrideForTest { get; set; }
 
+    /// <summary>テストだけが設定する: ドラッグイメージの表示役の作り物 (呼ばれた順を控える)。製品のコードは設定しない。</summary>
+    internal IDropTargetHelper? HelperForTest { set => _helper = value; }
+
+    /// <summary>テストだけが設定する: ドラッグの絵の窓へ描き直しの合図を送る代わりに呼ぶ (引数は窓)。製品のコードは設定しない。</summary>
+    internal Action<IntPtr>? UpdateDragWindowForTest { get; set; }
+
     /// <summary>HWND をドロップ先として登録できたか。false のときはドロップを受け付けない (理由はログ)。</summary>
     public bool IsRegistered { get; private set; }
 
@@ -194,6 +200,7 @@ public sealed class ShellDropTargetHost : IDisposable, IDropTarget
         {
             var allowed = pdwEffect;
             _data = pDataObj;
+            _warnedDragWindow = false;
             _lastKeyState = grfKeyState;
             ReleaseTarget();
             _dataHasPaths = _isLinkSink is not null && SafeHasPaths(pDataObj);
@@ -239,7 +246,8 @@ public sealed class ShellDropTargetHost : IDisposable, IDropTarget
             DROPEFFECT effect;
             if (IsLinkSink(pt))
             {
-                if (!_overLinkSink)
+                var entered = !_overLinkSink;
+                if (entered)
                 {
                     // シェルのドロップ先から受け口へ入った: 前のドロップ先には DragLeave
                     LeaveTarget();
@@ -250,13 +258,18 @@ public sealed class ShellDropTargetHost : IDisposable, IDropTarget
                 pdwEffect = effect;
                 _lastEffect = effect;
                 HelperCall(h => h.DragOver(in pt, effect));
+                if (entered)
+                {
+                    UpdateDragWindow();
+                }
                 return HRESULT.S_OK;
             }
 
             // 受け口から出た: _currentFolder は null なので、下でポインターの下のフォルダーへ入り直す
             _overLinkSink = false;
             var folder = FolderAt(pt);
-            if (!SameFolder(folder, _currentFolder))
+            var switched = !SameFolder(folder, _currentFolder);
+            if (switched)
             {
                 LeaveTarget();
                 if (folder is not null)
@@ -274,6 +287,10 @@ public sealed class ShellDropTargetHost : IDisposable, IDropTarget
             pdwEffect = effect;
             _lastEffect = effect;
             HelperCall(h => h.DragOver(in pt, effect));
+            if (switched)
+            {
+                UpdateDragWindow();
+            }
             return HRESULT.S_OK;
         }
 #pragma warning disable CA1031 // OLE のコールバックの最上位: 例外をネイティブへ返さず、ドロップ不可として扱う。
@@ -711,6 +728,59 @@ public sealed class ShellDropTargetHost : IDisposable, IDropTarget
     }
 
     /// <summary>ドラッグイメージの表示役を呼ぶ。イメージは飾りなので、失敗は記録しない (ドラッグ中に連続して出るため)。</summary>
+    /// <summary>
+    /// ドロップ先が替わった (知らせの文「→ … へ移動」が新しいドロップ先の物に替わりうる): ドラッグの絵の窓 (データの <c>DragWindow</c>) へ
+    /// DDWM_UPDATEWINDOW (WM_USER+3) を送る。送るまで、絵は描き直されない (Microsoft の文書の DragWindow。0.8.1 の試用の V03)。窓が無ければ何もしない。
+    /// </summary>
+    private void UpdateDragWindow()
+    {
+        try
+        {
+            if (_data is { } data && ShellDropData.ReadDragWindow(data) is var window && window != IntPtr.Zero)
+            {
+                if (UpdateDragWindowForTest is { } record)
+                {
+                    record(window);
+                    return;
+                }
+                // 窓はドラッグの元 (ほかのアプリのこともある) が書いた値: シェルのドラッグの絵の窓 (窓の種類 SysDragImage) のときだけ送る
+                // (外部の点検 (V01〜V03) の 2 回目の 3)。違えば送らず、1 回のドラッグに 1 行だけ記録する
+                var cls = new System.Text.StringBuilder(64);
+                if (IsWindow(window) && GetClassName(window, cls, cls.Capacity) > 0 && cls.ToString() == DragImageWindowClass)
+                {
+                    PostMessage(window, DdwmUpdateWindow, IntPtr.Zero, IntPtr.Zero);
+                }
+                else if (!_warnedDragWindow)
+                {
+                    _warnedDragWindow = true;
+                    _log.Info(Module, $"ドラッグの絵の窓の種類が想定と違うので、知らせの描き直しを頼みませんでした (種類「{cls}」)");
+                }
+            }
+        }
+#pragma warning disable CA1031 // OLE のコールバックの中: 例外をネイティブへ返さない。知らせの文が替わらないだけ。
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
+    }
+
+    private const uint DdwmUpdateWindow = 0x0400 + 3; // WM_USER + 3
+
+    private const string DragImageWindowClass = "SysDragImage";
+
+    private bool _warnedDragWindow;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder className, int maxCount);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
     private void HelperCall(Action<IDropTargetHelper> call)
     {
         var helper = _helper;

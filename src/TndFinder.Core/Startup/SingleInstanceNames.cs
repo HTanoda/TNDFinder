@@ -36,7 +36,7 @@ public static class SingleInstanceNames
     // \\?\ (と \\?\UNC\) の付いた書き方は外してから比べる (Task 6 E5)。8.3 形式の短い名前・ジャンクションは追わない (ファイルシステムに触れないため)
     private static string Key(string dir)
     {
-        var s = dir.Trim();
+        var s = Paths.PathNormalizer.TrimPath(dir);
         if (s.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
         {
             s = @"\\" + s[8..];

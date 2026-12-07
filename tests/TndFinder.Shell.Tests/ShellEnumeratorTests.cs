@@ -65,6 +65,18 @@ public sealed class ShellEnumeratorTests : IDisposable
     }
 
     [Fact]
+    public async Task Enumerate_DirNameEndsWithFullWidthSpace_ListsThatDir()
+    {
+        var dir = Path.Combine(_root, "末尾　");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "inside.txt"), Array.Empty<byte>());
+
+        var entries = await ListAsync(dir);
+
+        Assert.Equal(new[] { "inside.txt" }, entries.Select(e => e.Name).ToArray());
+    }
+
+    [Fact]
     public async Task Enumerate_EmptyDir_ReturnsNoItems_NoThrow()
     {
         var entries = await ListAsync(_root);

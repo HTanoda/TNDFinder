@@ -24,8 +24,8 @@ public static class PathReplacement
             {
                 continue;
             }
-            var f = from.Trim().TrimEnd('\\');
-            var t = (to ?? "").Trim();
+            var f = PathNormalizer.TrimPath(from).TrimEnd('\\');
+            var t = PathNormalizer.TrimPath(to);
             if (f.Length == 0)
             {
                 continue;

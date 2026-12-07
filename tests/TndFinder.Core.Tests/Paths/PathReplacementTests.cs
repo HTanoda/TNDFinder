@@ -6,6 +6,16 @@ namespace TndFinder.Core.Tests.Paths;
 public class PathReplacementTests
 {
     [Fact]
+    public void Apply_RuleEndingWithFullWidthSpace_DoesNotMatchTheShorterSibling()
+    {
+        // 規則の From の末尾の全角スペースは名前の一部。削ると、1 文字短い兄弟のフォルダーとその下に一致してしまう
+        var rules = new List<(string From, string To)> { ("K:\\資料\u3000 ", "D:\\移行\u3000") };
+
+        Assert.Equal(@"K:\資料\x", PathReplacement.Apply(@"K:\資料\x", rules));
+        Assert.Equal("D:\\移行\u3000\\x", PathReplacement.Apply("K:\\資料\u3000\\x", rules));
+    }
+
+    [Fact]
     public void Apply_PrefixReplaced_FirstRuleWins()
     {
         var rules = new List<(string From, string To)>

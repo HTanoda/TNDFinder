@@ -45,25 +45,34 @@ public sealed class Keymap
     public Keymap Merge(Keymap overrides)
     {
         ArgumentNullException.ThrowIfNull(overrides);
+        // 前の版の既定と同じ行は、利用者が変えたのではなく書き出されただけなので、無かった物として扱う (今の既定を使う。以降は、この絞り込み後の物だけを見る)
+        var kept = overrides.Bindings
+            .Where(kv => !IsFormerDefault(kv.Key, kv.Value))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
         // 衝突に数えるのは、存在するコマンド (既定の表か CommandIds) に割り当てたジェスチャだけ。綴りを誤った ID ("list.coppy" など) は
         // 何も実行しないので、既定のキーを奪わせない (重なったら既定のほうが先に宣言されていて勝つ)
         var userGestures = new HashSet<string>(
-            overrides.Bindings.Where(kv => Bindings.ContainsKey(kv.Key) || CommandIds.All.Contains(kv.Key)).SelectMany(kv => kv.Value),
+            kept.Where(kv => Bindings.ContainsKey(kv.Key) || CommandIds.All.Contains(kv.Key)).SelectMany(kv => kv.Value),
             StringComparer.OrdinalIgnoreCase);
         var merged = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var (command, gestures) in Bindings)
         {
-            merged[command] = overrides.Bindings.TryGetValue(command, out var user)
+            merged[command] = kept.TryGetValue(command, out var user)
                 ? user
                 : gestures.Where(g => !userGestures.Contains(g)).ToArray();
         }
-        foreach (var (command, gestures) in overrides.Bindings)
+        foreach (var (command, gestures) in kept)
         {
             merged[command] = gestures;
         }
 
         return new Keymap(merged);
     }
+
+    private static bool IsFormerDefault(string command, IReadOnlyList<string> gestures) =>
+        DefaultKeymap.FormerDefaults.TryGetValue(command, out var formers)
+        && formers.Any(former => new HashSet<string>(former, StringComparer.OrdinalIgnoreCase)
+            .SetEquals(gestures.Select(g => g.Trim())));
 
     /// <summary>コマンドの割り当ての 1 つ目。割り当てが空・ID が無いときは null。</summary>
     public string? FirstGesture(string commandId) =>

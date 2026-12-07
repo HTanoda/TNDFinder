@@ -206,6 +206,7 @@ internal static class SeparatorChecks
         var available = Scroller(strip).ViewportWidth;
         var shown = setup.Shown();
         var lastRowTop = shown.Max(s => s.Rect.Top);
+        // Shown の枠はスクロールする所の基準 (位置の決まりはその中の物。つかむ印の列はその外)。8 は左の余白
         var lastRight = shown.Where(s => Math.Abs(s.Rect.Top - lastRowTop) < 0.5).Max(s => s.Rect.Right) - 8;
         var nextReal = shown.Max(s => s.Real) + 1;
         var nextContainer = (FrameworkElement)panel.ChildAt(nextReal)!;

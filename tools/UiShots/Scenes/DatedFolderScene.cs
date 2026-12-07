@@ -282,12 +282,12 @@ internal sealed class DatedFolderScene : IScene
         var settings = rig.Main.Settings.List;
         var was = settings.DatedFolderPrefix;
         var today = rig.Today();
-        ChoiceItem? Row() => rig.SettingsVm().Category("外観").Items.OfType<ChoiceItem>().SingleOrDefault(c => c.Label == SettingLabel);
+        ChoiceItem? Row() => rig.SettingsVm().Category("一覧").Items.OfType<ChoiceItem>().SingleOrDefault(c => c.Label == SettingLabel);
         static string Texts(ChoiceItem c) => string.Join(" / ", c.Options.Select(o => o.Text));
         try
         {
             var row = Row();
-            if (!Isolation.Check(row is not null, $"(8) 設定画面の「外観」に「{SettingLabel}」の行が在る"))
+            if (!Isolation.Check(row is not null, $"(8) 設定画面の「一覧」に「{SettingLabel}」の行が在る"))
             {
                 return;
             }
@@ -327,7 +327,7 @@ internal sealed class DatedFolderScene : IScene
             var open = rig.SettingsVm();
             try
             {
-                var live = open.Category("外観").Items.OfType<ChoiceItem>().Single(c => c.Label == SettingLabel);
+                var live = open.Category("一覧").Items.OfType<ChoiceItem>().Single(c => c.Label == SettingLabel);
                 const string imported = "yyyy年MM月dd日_";
                 settings.DatedFolderPrefix = imported;
                 open.RefreshAll();
@@ -361,7 +361,7 @@ internal sealed class DatedFolderScene : IScene
         var combo = new ComboBox { DisplayMemberPath = nameof(ChoiceOption.Text) };
         try
         {
-            var row = vm.Category("外観").Items.OfType<ChoiceItem>().Single(c => c.Label == SettingLabel);
+            var row = vm.Category("一覧").Items.OfType<ChoiceItem>().Single(c => c.Label == SettingLabel);
             combo.DataContext = row;
             combo.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(ChoiceItem.Options)));
             combo.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(ChoiceItem.Selected)) { Mode = BindingMode.TwoWay });

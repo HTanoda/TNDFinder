@@ -481,6 +481,30 @@ public sealed class WorkspaceService
     }
 
     /// <summary>
+    /// 見えているペイン 2 つ (<see cref="GroupModel.Panes"/> の a と b。0 から) の位置を入れ替える (R06)。同じインスタンスを動かす。
+    /// 範囲の外か a == b なら何も変えず、知らせも上げない。アクティブなペインは同じペインのまま (添字を知らせの前に合わせる)。
+    /// 分割の種類・比率・非表示のペイン・集めたタブの控えには触らない。
+    /// </summary>
+    public void SwapPanes(GroupModel g, int a, int b)
+    {
+        FindGroup(g);
+        if (a == b || a < 0 || b < 0 || a >= g.Panes.Count || b >= g.Panes.Count)
+        {
+            return;
+        }
+        (g.Panes[a], g.Panes[b]) = (g.Panes[b], g.Panes[a]);
+        if (g.ActivePaneIndex == a)
+        {
+            g.ActivePaneIndex = b;
+        }
+        else if (g.ActivePaneIndex == b)
+        {
+            g.ActivePaneIndex = a;
+        }
+        Raise();
+    }
+
+    /// <summary>
     /// 非表示のペインのタブを、その親タブのアクティブなペインへ集め、非表示のペインを無くす (設計書 0.2.3 の 3.4)。戻り値は集めたタブの数。
     /// 順はペインの順・その中のタブの順。入れる位置は <see cref="InsertIndexAtEnd"/> (ピン留めのタブはピン留めの範囲の末尾、それ以外は末尾)。
     /// 行き先のアクティブなタブは同じタブのまま。<see cref="UndoGather"/> 用の控えを作り、前の控えを捨てる (1 段だけ)。
@@ -706,6 +730,18 @@ public sealed class WorkspaceService
             return;
         }
         g.Name = name;
+        Raise();
+    }
+
+    /// <summary>左ペインの表示をこの親タブで覚える (null で忘れる)。値が同じなら何もしない。</summary>
+    public void SetSideVisible(GroupModel g, bool? visible)
+    {
+        FindGroup(g);
+        if (g.SideVisible == visible)
+        {
+            return;
+        }
+        g.SideVisible = visible;
         Raise();
     }
 

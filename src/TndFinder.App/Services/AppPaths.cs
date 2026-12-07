@@ -47,7 +47,7 @@ public static class AppPaths
     public static void UseDataDir(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var full = Path.GetFullPath(path.Trim());
+        var full = Path.GetFullPath(TndFinder.Core.Paths.PathNormalizer.TrimPath(path));
         lock (Gate)
         {
             if (_read)

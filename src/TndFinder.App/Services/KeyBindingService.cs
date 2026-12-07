@@ -43,6 +43,11 @@ public sealed class KeyBindingService
     private MainViewModel? _main;
     private PaneViewModel? _lastActivePane;
     private bool _focusPending;
+    // 積んだ頼みのあとに、アクティブなペインが替わった (OnMainPropertyChanged が立て、積んだ仕事が走った時と取り消した時に下ろす)
+    private bool _activePaneChanged;
+
+    /// <summary>一覧へのフォーカスの頼みが積まれて、まだ実行されていない (確認用ハーネスが読む)。</summary>
+    internal bool HasPendingFocusRequest => _focusPending;
     // 積んだ頼みの世代。Run が進めると、それより前に積んだ頼みは走らない (小窓を開いたコマンドのあと)
     private int _focusGeneration;
 
@@ -59,6 +64,15 @@ public sealed class KeyBindingService
     /// 本物の経路 (ウィンドウの PreviewKeyDown → Handled) に Ctrl / Alt 付きのキーを流すために使う。
     /// </summary>
     internal Func<ModifierKeys> ModifiersSource { get; set; } = () => Keyboard.Modifiers;
+
+    /// <summary>
+    /// 窓の上のアドレスの行 (R09。<c>App</c> が <see cref="Attach"/> のあとに入れる)。この中の押下はペインの押下と同じに一覧へのフォーカスを積み、
+    /// この中に在るフォーカスは、ペインの中に在るのと同じに扱う (設計書 2026-12-03 の 5.2)。
+    /// </summary>
+    internal FrameworkElement? TopAddressRow { get; set; }
+
+    /// <summary>キーボード フォーカスの持ち主の読み口 (<see cref="FocusActivePaneList"/> が読む。確認用ハーネスが差し替える。<see cref="ModifiersSource"/> と同じ形)。</summary>
+    internal Func<IInputElement?> FocusedElementSource { get; set; } = () => Keyboard.FocusedElement;
 
     /// <summary>ウィンドウにつなぐ。1 回だけ呼ぶ。</summary>
     public void Attach(Window window, MainViewModel main)
@@ -92,6 +106,8 @@ public sealed class KeyBindingService
             return;
         }
         _lastActivePane = _main.ActivePane;
+        // 替わった: 上の行の欄にフォーカスが在っても、新しいアクティブなペインの一覧へ移す (上の行は、もう見ていないタブの物。計画の Review Focus 5)
+        _activePaneChanged = true;
         ScheduleFocusActivePaneList();
     }
 
@@ -111,7 +127,9 @@ public sealed class KeyBindingService
                 return; // 取り消し済み (_focusPending は取り消した側が戻した)
             }
             _focusPending = false;
-            FocusActivePaneList();
+            var paneChanged = _activePaneChanged;
+            _activePaneChanged = false;
+            FocusActivePaneList(paneChanged);
         }, DispatcherPriority.Loaded);
     }
 
@@ -156,6 +174,13 @@ public sealed class KeyBindingService
         {
             return false;
         }
+        // マウスと同じに、アクティブでないペインの中で押したキーは、先にそのペインをアクティブにする (上の行がそのタブへ結び替わる。R09 Task 7b)。
+        // 修飾キーだけ (続く Ctrl+数字の前に一瞬アクティブにしない) と Tab (通り過ぎるだけ) は除く
+        if (key != Key.Tab && GestureFor(key, ModifierKeys.None) is not null
+            && Locate(focused as DependencyObject).Pane is { IsActive: false } inactive)
+        {
+            inactive.ActivateCommand.Execute(null);
+        }
         var gesture = GestureFor(key, modifiers);
         if (gesture is null || _keymap.CommandFor(gesture) is not { } id)
         {
@@ -166,9 +191,9 @@ public sealed class KeyBindingService
         {
             return false;
         }
-        if (isRepeat && id is CommandIds.EditUndo or CommandIds.ListPaste)
+        if (isRepeat && id is CommandIds.EditUndo or CommandIds.ListPaste or CommandIds.PaneSwapNext or CommandIds.PaneSwapPrev)
         {
-            // キーの繰り返し (押し続け) では、元に戻す・貼り付けを実行しない (1 回押すごとに 1 つ。設計書 2026-11-18 の 9.1)。
+            // キーの繰り返し (押し続け) では、元に戻す・貼り付け・ペインの入れ替えを実行しない (1 回押すごとに 1 つ。設計書 2026-11-18 の 9.1)。
             // ほかの動作に落とさないよう処理済みにする。ほかのコマンドの繰り返しは今までどおり
             return true;
         }
@@ -183,8 +208,8 @@ public sealed class KeyBindingService
     /// (2) ツリーにフォーカスがあるときは、和音でない Enter・矢印・Back・Home/End・PageUp/PageDown・Space をツリーへ通す。
     /// (3) 和音でない「上へ」「削除」「名前の変更」(既定は Back / Delete / F2) は一覧にフォーカスがあるときだけ
     ///     (設計書の「Backspace (一覧上)」。ツリーやタブバーで Delete を押して一覧の選択を消さないように)。
-    /// (4) 「コピー」「切り取り」「貼り付け」(既定は Ctrl+C / Ctrl+X / Ctrl+V) は、和音でも一覧にフォーカスがあるときだけ
-    ///     (ツリーやアドレスバーで押して、見ていない一覧の選択をコピーしたり、一覧のフォルダーへ貼り付けたりしないように)。
+    /// (4) 「コピー」「切り取り」「貼り付け」「削除」(既定は Ctrl+C / Ctrl+X / Ctrl+V / Delete と Ctrl+D) は、和音でも一覧にフォーカスがあるときだけ
+    ///     (ツリーやアドレスバーで押して、見ていない一覧の選択をコピーしたり、一覧のフォルダーへ貼り付けたり、削除したりしないように)。
     /// (5) 「元に戻す」(既定は Ctrl+Z) は、一覧かツリーにフォーカスがあるときだけ (入力欄では欄の文字の「元に戻す」、タブバー・ツールバーなどでは何もしない)。
     /// </summary>
     public static bool ShouldHandle(string commandId, Key key, ModifierKeys modifiers, KeyFocusKind focus)
@@ -193,6 +218,11 @@ public sealed class KeyBindingService
         if (commandId == CommandIds.EditUndo && focus is not (KeyFocusKind.List or KeyFocusKind.Tree))
         {
             // (5) 元に戻すは、一覧かツリーのときだけ (見ていない所で押して、ファイルが動かないように)。入力欄では欄の「元に戻す」へ通す
+            return false;
+        }
+        if (focus != KeyFocusKind.List && commandId is CommandIds.ListCopy or CommandIds.ListCut or CommandIds.ListPaste or CommandIds.ListDelete)
+        {
+            // (4) 入力欄の分かれ道 (和音なら通す) より先に見る: 入力欄で Ctrl+D を押して、一覧の選択を削除しないように
             return false;
         }
         if (focus == KeyFocusKind.TextBox)
@@ -205,10 +235,6 @@ public sealed class KeyBindingService
         }
         if (!chord && focus != KeyFocusKind.List
             && commandId is CommandIds.NavUp or CommandIds.ListDelete or CommandIds.ListRename)
-        {
-            return false;
-        }
-        if (focus != KeyFocusKind.List && commandId is CommandIds.ListCopy or CommandIds.ListCut or CommandIds.ListPaste)
         {
             return false;
         }
@@ -285,22 +311,28 @@ public sealed class KeyBindingService
 
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        // 重ね層 (「＋」・「他 N ▾」の一覧) の外側の面の押下は、層を閉じるだけ (戻る・進むもしない。窓のトンネルは面より先に来る。feedback-3 H10)
-        if (OverlayHost.IsShield(e.OriginalSource))
-        {
-            return;
-        }
-        // ペインのどこを押しても (すでにアクティブなペインでも)、キーはそのペインへ。押した要素が自分でフォーカスを取ったら
-        // (絞り込み欄・アドレスの編集・名前の変更の欄・一覧の行) フォーカスはペインの中にあるので動かさない
-        if (PaneAt(e.OriginalSource as DependencyObject) is not null)
-        {
-            ScheduleFocusActivePaneList();
-        }
-        if (e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2
-            && HandleMouse(e.ChangedButton, ModifiersSource(), e.OriginalSource as DependencyObject))
+        if (PreviewMouseDownCore(e.ChangedButton, e.OriginalSource as DependencyObject))
         {
             e.Handled = true;
         }
+    }
+
+    /// <summary><see cref="OnPreviewMouseDown"/> の中身 (確認用ハーネスも直接呼ぶ。合成入力は使わない)。処理済みにするなら true。</summary>
+    internal bool PreviewMouseDownCore(MouseButton button, DependencyObject? source)
+    {
+        // 重ね層 (「＋」・「他 N ▾」の一覧) の外側の面の押下は、層を閉じるだけ (戻る・進むもしない。窓のトンネルは面より先に来る。feedback-3 H10)
+        if (OverlayHost.IsShield(source))
+        {
+            return false;
+        }
+        // ペインのどこを押しても (すでにアクティブなペインでも)、キーはそのペインへ。押した要素が自分でフォーカスを取ったら
+        // (絞り込み欄・アドレスの編集・名前の変更の欄・一覧の行) フォーカスはペインの中にあるので動かさない
+        // 窓の上のアドレスの行もペインと同じ (戻る・進む・段の押下のあと、一覧へ。R09、設計書 2026-12-03 の 5.2)
+        if (PaneAt(source) is not null || IsInTopAddressRow(source))
+        {
+            ScheduleFocusActivePaneList();
+        }
+        return button is MouseButton.XButton1 or MouseButton.XButton2 && HandleMouse(button, ModifiersSource(), source);
     }
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
@@ -343,18 +375,25 @@ public sealed class KeyBindingService
         var closedOverlay = host?.CloseForCommand() == true;
         var ctx = pane?.ActiveTab is { } tab ? main.ContextFor(tab) : main.ContextForActive();
         _registry.Run(id, ctx);
+        if (id is CommandIds.ListFilter or CommandIds.NavEditAddress)
+        {
+            // 上の行へフォーカスを入れる命令は、先に替わったペインより後に出た物: 積んだ仕事に「替わった」で上の行の欄を奪わせない (R09 Task 7b)
+            _activePaneChanged = false;
+        }
         // コマンドが小窓 (検索の窓など) を開いたら、その小窓がキーボードの持ち主: 一覧へは頼まず、先に積まれた頼み
         // (ペインの押下・アクティブなペインの切り替わり) も取り消す (設計書 2026-11-23 の 5.5)
         if (host?.IsOpen == true)
         {
             _focusGeneration++;
             _focusPending = false;
+            _activePaneChanged = false;
             return;
         }
         // 重ね層を閉じた (欄が窓の木から外れ、キーボードのフォーカスが窓そのものに落ちた) ときも、命令のあとで一覧へ (最終レビュー C の 3。
         // 自分でフォーカスを入れる命令 (Ctrl+E・Alt+D など) は、既にある規則「フォーカスがペインの中・別の窓にあれば動かさない」で動かさない)
-        if (closedOverlay || id is CommandIds.GroupNext or CommandIds.GroupPrev || id.StartsWith("pane.", StringComparison.Ordinal))
+        if (closedOverlay || id is CommandIds.GroupNext or CommandIds.GroupPrev || (id.StartsWith("pane.", StringComparison.Ordinal) && id is not (CommandIds.PaneSwapNext or CommandIds.PaneSwapPrev)))
         {
+            // (ペインの入れ替えは、アクティブなペインが変わらず、フォーカスも動かさない: 一覧へは頼まない)
             // ペイン・グループを切り替えたら、キーボードも新しいアクティブなペインの一覧へ (F6 を続けて押せるように)。
             // アクティブなペインが変わらなくても (Ctrl+1 で今のペイン)、フォーカスがツリーなどにあれば一覧へ
             ScheduleFocusActivePaneList();
@@ -367,18 +406,25 @@ public sealed class KeyBindingService
     /// ウィンドウがフォーカスを持っていない (ほかのアプリ・メッセージボックスの間) ときはウィンドウの論理フォーカスだけを移し、
     /// 戻ってきたときにそこへキーボードが戻るようにする (ほかのウィンドウからフォーカスを奪わない)。
     /// </summary>
-    private void FocusActivePaneList()
+    private void FocusActivePaneList(bool activePaneChanged)
     {
         if (_window is null || _main?.ActivePane is not { } active)
         {
             return;
         }
-        var view = FindVisual<PaneView>(_window, v => ReferenceEquals(v.DataContext, active) && v.IsVisible);
-        if (view is null || view.IsKeyboardFocusWithin || view.FileList.Visibility != Visibility.Visible)
+        var focused = FocusedElementSource() as DependencyObject;
+        // 上の行の中のフォーカスは、ペインの中に在るのと同じに扱う (Ctrl+E・Alt+D で入れたフォーカスを奪わない。設計書 2026-12-03 の 5.2)。
+        // ただし、アクティブなペインが替わったときは一覧へ (上の行に残ると、打った文字が見ていないタブの絞り込みになる)
+        if (!activePaneChanged && IsInTopAddressRow(focused))
         {
             return;
         }
-        var focused = Keyboard.FocusedElement as DependencyObject;
+        var view = FindVisual<PaneView>(_window, v => ReferenceEquals(v.DataContext, active) && v.IsVisible);
+        // フォーカスの持ち主は読み口からも見る (製品では IsKeyboardFocusWithin と同じ答え。確認用ハーネスは読み口だけを差し替える)
+        if (view is null || view.IsKeyboardFocusWithin || (focused is not null && IsInside(focused, view)) || view.FileList.Visibility != Visibility.Visible)
+        {
+            return;
+        }
         if (focused is not null && Window.GetWindow(focused) is { } owner && !ReferenceEquals(owner, _window))
         {
             return;
@@ -394,6 +440,8 @@ public sealed class KeyBindingService
         }
         view.FileList.FocusForActivation(null);
     }
+
+    private bool IsInTopAddressRow(DependencyObject? element) => element is not null && TopAddressRow is { } row && IsInside(element, row);
 
     private static bool IsInside(DependencyObject element, DependencyObject root)
     {

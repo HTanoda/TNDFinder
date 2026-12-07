@@ -551,6 +551,42 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    public bool CanSwapPanes => (ActiveGroup?.Panes.Count ?? 0) > 1;
+
+    /// <summary>ペインのドラッグの途中か (窓がつなぐ。つながっていなければ null)。途中は、入れ替えない。</summary>
+    public Func<bool>? PaneGestureInProgress { get; set; }
+
+    /// <summary>アクティブなペインを、<paramref name="step"/> (+1 か -1) 先の位置と入れ替える (端は回り込む)。見えているペインが 2 つ未満、またはドラッグの途中なら何もしない。</summary>
+    public void SwapActivePane(int step)
+    {
+        if (!CanSwapPanes || GestureInProgress())
+        {
+            return;
+        }
+        var g = Service.ActiveGroup;
+        var n = g.Panes.Count;
+        var i = g.ActivePaneIndex;
+        Guard(() => Service.SwapPanes(g, i, ((i + step) % n + n) % n));
+    }
+
+    /// <summary>同じ親タブの見えているペイン 2 つを、今の位置で入れ替える (ペインのメニューから)。片方でも見えていない・同じペイン・ドラッグの途中なら何もしない。</summary>
+    public void SwapPanes(PaneViewModel from, PaneViewModel other)
+    {
+        if (GestureInProgress() || ReferenceEquals(from, other))
+        {
+            return;
+        }
+        var g = Service.ActiveGroup;
+        var a = g.Panes.IndexOf(from.Model);
+        var b = g.Panes.IndexOf(other.Model);
+        if (a >= 0 && b >= 0)
+        {
+            Guard(() => Service.SwapPanes(g, a, b));
+        }
+    }
+
+    private bool GestureInProgress() => PaneGestureInProgress?.Invoke() == true;
+
     /// <summary>
     /// UI 操作から Core を呼ぶ入口。二重クリックなどで既に無いタブ・ペイン・グループを渡したとき
     /// WorkspaceService は ArgumentException を投げる: 利用者の操作としては無害なので記録だけして捨てる。
@@ -709,6 +745,11 @@ public sealed partial class MainViewModel : ObservableObject
         // 生きているペインは ActiveGroup より先に出す (SplitGrid は先に消えた表示を外し、作業場の置き換えでは古い表示をつなぎ替えに使わない)
         UpdateLivePanes(desired);
         ActiveGroup =desired.Count == 0 ? null : desired[Math.Clamp(ws.ActiveGroupIndex, 0, desired.Count - 1)];
+        // 左ペインの答えは、アクティブなペインの知らせ (ツリーの追従が始まる) より先に当てる (設計書 5.3)
+        if (ActiveGroup is not null)
+        {
+            SidePaneCheckRequested?.Invoke(this, EventArgs.Empty);
+        }
         OnPropertyChanged(nameof(ActivePane));
         // 親タブ・ペインの数・入り切り (ApplySpotlight も Sync を通す) のどれが変わっても、ここを通る
         ShowsPaneStrip = PaneSpotlight.ShowsStrip(ActiveGroup?.Panes.Count ?? 0, IsSpotlight);
@@ -827,6 +868,39 @@ public sealed partial class MainViewModel : ObservableObject
     /// ツリーの表示 / 左ペインの切り替え) は、直接 <see cref="Services.SettingsSaver"/> を呼ばずにこれを使う: 開いている設定画面も同じ知らせで項目を読み直す。
     /// </summary>
     internal void RequestSettingsSave() => SettingsSaveRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// いま左ペインを出すか (R07、設計書 5.2)。App の中で答えるのはここだけ: 窓の出し入れ (<see cref="MainWindow"/>)、ツールバーの印、切り替えが読む。
+    /// </summary>
+    public bool SidePaneShown => SidePaneVisibility.Shown(Settings.Features.Tree, Settings.Tree.PerGroupVisible, ActiveGroup?.Model.SideVisible, Settings.Tree.Visible);
+
+    /// <summary>
+    /// view.toggleTree の書き込み (設計書 5.3): 機能「フォルダーツリー」がオフなら何も書かない。親タブごとがオンなら今の親タブに「今の答えの逆」を覚える
+    /// (<c>tree.visible</c> は変えない)。それ以外は <c>tree.visible</c> を反転する。窓への反映と保存は呼び出し側 (<see cref="MainWindow"/>)。
+    /// </summary>
+    public void ToggleSidePaneVisible()
+    {
+        if (!Settings.Features.Tree)
+        {
+            return;
+        }
+        if (Settings.Tree.PerGroupVisible)
+        {
+            // 今の親タブが無い間は、何も書かない (設計書 5.3)
+            if (ActiveGroup is { } g)
+            {
+                Guard(() => Service.SetSideVisible(g.Model, !SidePaneShown));
+            }
+            return;
+        }
+        Settings.Tree.Visible = !Settings.Tree.Visible;
+    }
+
+    /// <summary>
+    /// 親タブが確定したあと、アクティブなペインの知らせより前に上げる (左ペインの答えを、ツリーの追従より先に当てるため。設計書 5.3)。
+    /// 作業場の置き換えの途中 (<see cref="ActiveGroup"/> が null) では上げない。
+    /// </summary>
+    public event EventHandler? SidePaneCheckRequested;
 
     /// <summary>
     /// 既知フォルダーの表が入った (起動のあとの 1 回、UI スレッド。J06): 開いているタブ (全部の親タブ)・その一覧の行・お気に入り・ツリーの行の

@@ -14,7 +14,7 @@ public static class TablacusMenusParser
         var result = new List<Favorite>();
         foreach (var item in favorites.Elements("Item"))
         {
-            var path = item.Value.Trim();
+            var path = Paths.PathNormalizer.TrimPath(item.Value);
             if (path.Length == 0) continue;
             result.Add(new Favorite
             {

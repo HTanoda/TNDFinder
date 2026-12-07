@@ -98,6 +98,11 @@ public partial class FilterField : UserControl
     internal Action<TextBox>? FocusBoxOverride { get; set; }
 
     /// <summary>
+    /// Ctrl+E (<see cref="FileListViewModel.FocusFilterRequested"/>) を受けるか (R09)。ペインの行の欄は false: Ctrl+E は窓の上の行の欄だけが受ける。
+    /// </summary>
+    public bool AcceptsFocusRequest { get; set; } = true;
+
+    /// <summary>
     /// 欄の枠の中を押した (漏斗・「Ctrl+E」・文字の欄の外): 欄にキャレットを入れる。文字の欄そのものと × のボタンは自分で処理済みなのでここへは来ない。
     /// </summary>
     private void OnFrameMouseDown(object sender, MouseButtonEventArgs e)
@@ -120,6 +125,10 @@ public partial class FilterField : UserControl
 
     private void OnFocusFilterRequested(object? sender, EventArgs e)
     {
+        if (!AcceptsFocusRequest)
+        {
+            return;
+        }
         FocusFilterBox();
         FilterBox.SelectAll();
     }

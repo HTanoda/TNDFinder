@@ -13,6 +13,9 @@ public sealed class GroupModel
     public List<PaneModel> Panes { get; set; } = new();
     public int ActivePaneIndex { get; set; }
 
+    /// <summary>左ペインの表示 / 非表示をこの親タブで覚えた値 (R07)。null は覚えていない (全体の値に従う)。</summary>
+    public bool? SideVisible { get; set; }
+
     /// <summary>
     /// 分割を減らして見えなくなったペイン (0.2.3 J08)。<see cref="Panes"/> の続きとして順番に意味がある:
     /// 親タブのペインの全体は「Panes のあとに HiddenPanes」の 1 本の列で、分割の種類が要る数だけ先頭から見える。

@@ -9,6 +9,31 @@ using TndFinder.App.ViewModels;
 namespace TndFinder.App.Controls;
 
 /// <summary>
+/// パンくずの段の器 (<see cref="BreadcrumbBar"/> の段の一覧の 1 項目)。バーの結び付く相手が替わっても、器 (段の表示) は使い回し、中身の段だけを入れ替える
+/// (器を作り直すと、ペインを替えるたびに上の行の段の表示を全部作り直して遅い。R09 Task 7b)。
+/// </summary>
+public sealed class CrumbSlot : System.ComponentModel.INotifyPropertyChanged
+{
+    private Crumb? _crumb;
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    public Crumb? Crumb
+    {
+        get => _crumb;
+        set
+        {
+            // 同じ値の別の物でも入れ替える (段のボタンの DataContext は、いつも ViewModel の今の Crumbs の物)
+            if (!ReferenceEquals(_crumb, value))
+            {
+                _crumb = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Crumb)));
+            }
+        }
+    }
+}
+
+/// <summary>
 /// アドレスバー (「← → ＋ | パンくず | 状態の印」・編集モード)。DataContext はペインのアクティブなタブの <see cref="BreadcrumbViewModel"/>。
 /// 移動はすべて VM を通す (VM が WorkspaceService を呼ぶ)。この View はファイルにもネットワークにも触れない。
 /// <para>
@@ -53,6 +78,7 @@ public partial class BreadcrumbBar : UserControl
         NewItemHolder.Child = null;
         _longPressTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = LongPress };
         _longPressTimer.Tick += OnLongPressTick;
+        CrumbItems.ItemsSource = _slots;
         DataContextChanged += OnDataContextChanged;
         // 見えなくなった (SplitGrid が残している親タブの表示を隠した。DataContextChanged は来ない): つなぎ替えと同じ後始末 (feedback-2 H02、設計書 3.3)。
         // 窓を閉じるときにも来るが、取りやめるだけなので害はない
@@ -180,7 +206,24 @@ public partial class BreadcrumbBar : UserControl
     internal BreadcrumbPanel? CrumbPanel => _panel;
 
     /// <summary>
-    /// 今のタブに対して途中だった操作を取りやめる: アドレスの編集 (候補の一覧と検索も)、「+」(新規作成) の小窓、長押し。
+    /// 確認用: 履歴・祖先・あふれ・右クリックの 4 つのメニューを開く代わりに呼ぶ (置き場所と作ったメニューを受け取る。本物のメニューは開かない。
+    /// <see cref="SiblingMenuOpenOverride"/> と同じ形)。null なら本物に開く。
+    /// </summary>
+    internal Action<UIElement, ContextMenu>? MenuOpenOverride { get; set; }
+
+    /// <summary>4 つのメニュー (履歴・祖先・あふれ・右クリック) を開く。</summary>
+    private void Open(ContextMenu menu, UIElement anchor)
+    {
+        if (MenuOpenOverride is { } over)
+        {
+            over(anchor, menu);
+            return;
+        }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// 今のタブに対して途中だった操作を取りやめる: アドレスの編集 (候補の一覧と検索も)、「+」(新規作成) の小窓、長押し、開いているメニュー (5 つ)。
     /// どれもフォーカスの依頼や完了の知らせを出さない (CancelEdit・Close は利用者の操作の経路を通らない)。
     /// 中身のつなぎ替え (<see cref="OnDataContextChanged"/>) と、表示が見えなくなったとき (IsVisibleChanged) に呼ぶ。購読には触れない。
     /// </summary>
@@ -190,6 +233,59 @@ public partial class BreadcrumbBar : UserControl
         _newItem?.Close();
         CancelLongPress();
         CloseSiblingMenu();
+        // 控えを先に消す (開いていないメニューには Closed が来ないので、閉じるだけでは控えが残る。R09 設計書 5.3 の最後の項)
+        var menus = new[] { OpenHistoryMenu, OpenAncestorMenu, OpenOverflowMenu, OpenAddressMenu };
+        OpenHistoryMenu = OpenAncestorMenu = OpenOverflowMenu = OpenAddressMenu = null;
+        foreach (var menu in menus)
+        {
+            if (menu is not null)
+            {
+                menu.IsOpen = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// メニューの行の動きを包む: 押された時に、このバーの相手が、メニューを作った時の ViewModel (<paramref name="made"/>) と同じときだけ走る
+    /// (結び付けが替わったあとに、前のタブへの操作が走らない。R09 設計書 5.3 の最後の項)。
+    /// </summary>
+    private Action<T> WhileBound<T>(BreadcrumbViewModel made, Action<T> action) => arg =>
+    {
+        if (ReferenceEquals(_vm, made))
+        {
+            action(arg);
+        }
+    };
+
+    /// <summary>段の器 (CrumbItems の項目)。段の数が変わったときだけ足し引きし、残りは中身を入れ替える。</summary>
+    private readonly System.Collections.ObjectModel.ObservableCollection<CrumbSlot> _slots = new();
+
+    private void SyncCrumbs()
+    {
+        var crumbs = _vm?.Crumbs ?? (IReadOnlyList<Crumb>)Array.Empty<Crumb>();
+        while (_slots.Count > crumbs.Count)
+        {
+            _slots.RemoveAt(_slots.Count - 1);
+        }
+        for (var i = 0; i < crumbs.Count; i++)
+        {
+            if (i < _slots.Count)
+            {
+                _slots[i].Crumb = crumbs[i];
+            }
+            else
+            {
+                _slots.Add(new CrumbSlot { Crumb = crumbs[i] });
+            }
+        }
+    }
+
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(BreadcrumbViewModel.Crumbs) or null or "")
+        {
+            SyncCrumbs();
+        }
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -201,6 +297,7 @@ public partial class BreadcrumbBar : UserControl
             _vm.HistoryMenuRequested -= OnHistoryMenuRequested;
             _vm.EditStarted -= OnEditStarted;
             _vm.SiblingsChanged -= OnSiblingsChanged;
+            _vm.PropertyChanged -= OnVmPropertyChanged;
         }
         if (_newItem is not null)
         {
@@ -216,7 +313,9 @@ public partial class BreadcrumbBar : UserControl
             _vm.HistoryMenuRequested += OnHistoryMenuRequested;
             _vm.EditStarted += OnEditStarted;
             _vm.SiblingsChanged += OnSiblingsChanged;
+            _vm.PropertyChanged += OnVmPropertyChanged;
         }
+        SyncCrumbs();
         if (_newItem is not null)
         {
             // 開け閉めは ViewModel の IsOpen から (0.2.0 の Popup の IsOpen の TwoWay の束縛の代わり)
@@ -455,6 +554,7 @@ public partial class BreadcrumbBar : UserControl
             return;
         }
         var menu = NewMenu(BackButton, PlacementMode.Bottom);
+        var goTo = WhileBound<int>(vm, vm.GoToHistory);
         foreach (var entry in entries)
         {
             var item = new MenuItem
@@ -467,7 +567,7 @@ public partial class BreadcrumbBar : UserControl
                 Tag = entry.Index,
             };
             var index = entry.Index;
-            item.Click += (_, _) => vm.GoToHistory(index);
+            item.Click += (_, _) => goTo(index);
             menu.Items.Add(item);
         }
         menu.Closed += (_, _) =>
@@ -479,7 +579,7 @@ public partial class BreadcrumbBar : UserControl
             }
         };
         OpenHistoryMenu = menu;
-        menu.IsOpen = true;
+        Open(menu, BackButton);
     }
 
     // ---- パンくず ----
@@ -596,11 +696,11 @@ public partial class BreadcrumbBar : UserControl
     }
 
     /// <summary>メニューの行を、ViewModel の今の行で作り直す。今いる経路の行は、配置のあとに見える位置へ出す (行が多くてスクロールするとき)。</summary>
-    private static void FillSiblingMenu(ContextMenu menu, BreadcrumbViewModel vm)
+    private void FillSiblingMenu(ContextMenu menu, BreadcrumbViewModel vm)
     {
         menu.Items.Clear();
         MenuItem? current = null;
-        foreach (var item in SiblingMenuItems(vm.SiblingRows, vm.NavigateToSibling))
+        foreach (var item in SiblingMenuItems(vm.SiblingRows, WhileBound<string>(vm, vm.NavigateToSibling)))
         {
             menu.Items.Add(item);
             if (item.IsChecked)
@@ -686,10 +786,11 @@ public partial class BreadcrumbBar : UserControl
             return;
         }
         var menu = NewMenu(AddressArea, PlacementMode.MousePoint);
-        menu.Items.Add(MenuEntry("パスをコピー(_C)", vm.CopyPath));
-        // メニューが閉じてフォーカスを戻し終えてから入る (先に入ると、戻ったフォーカスで入力欄が外れて取り消される)
-        menu.Items.Add(MenuEntry("アドレスを編集(_A)", () => Dispatcher.BeginInvoke(DispatcherPriority.Background, vm.BeginEdit)));
-        menu.Items.Add(MenuEntry("エクスプローラーで開く(_E)", vm.OpenInExplorer));
+        var run = WhileBound<Action>(vm, action => action());
+        menu.Items.Add(MenuEntry("パスをコピー(_C)", () => run(vm.CopyPath)));
+        // メニューが閉じてフォーカスを戻し終えてから入る (先に入ると、戻ったフォーカスで入力欄が外れて取り消される)。入る時にも相手を確かめる
+        menu.Items.Add(MenuEntry("アドレスを編集(_A)", () => Dispatcher.InvokeAsync(() => run(vm.BeginEdit), DispatcherPriority.Background)));
+        menu.Items.Add(MenuEntry("エクスプローラーで開く(_E)", () => run(vm.OpenInExplorer)));
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(OpenAddressMenu, menu))
@@ -698,7 +799,7 @@ public partial class BreadcrumbBar : UserControl
             }
         };
         OpenAddressMenu = menu;
-        menu.IsOpen = true;
+        Open(menu, AddressArea);
     }
 
     /// <summary>
@@ -717,11 +818,12 @@ public partial class BreadcrumbBar : UserControl
             return;
         }
         var menu = NewMenu(anchor, PlacementMode.Bottom);
+        var navigate = WhileBound<Crumb>(vm, vm.NavigateTo);
         foreach (var crumb in ancestors)
         {
             var target = crumb;
             var item = new MenuItem { Header = MenuLabel(crumb.Label), ToolTip = crumb.Path };
-            item.Click += (_, _) => vm.NavigateTo(target);
+            item.Click += (_, _) => navigate(target);
             menu.Items.Add(item);
         }
         menu.Closed += (_, _) =>
@@ -733,7 +835,7 @@ public partial class BreadcrumbBar : UserControl
             }
         };
         OpenAncestorMenu = menu;
-        menu.IsOpen = true;
+        Open(menu, anchor);
     }
 
     /// <summary>
@@ -800,11 +902,12 @@ public partial class BreadcrumbBar : UserControl
         }
         var crumbs = vm.Crumbs;
         var menu = NewMenu(OverflowButton, PlacementMode.Bottom);
+        var navigate = WhileBound<Crumb>(vm, vm.NavigateTo);
         for (var i = Math.Min(panel.HiddenCount, crumbs.Count) - 1; i >= 0; i--)
         {
             var crumb = crumbs[i];
             var item = new MenuItem { Header = MenuLabel(crumb.Label), ToolTip = crumb.Path };
-            item.Click += (_, _) => vm.NavigateTo(crumb);
+            item.Click += (_, _) => navigate(crumb);
             menu.Items.Add(item);
         }
         menu.Closed += (_, _) =>
@@ -815,7 +918,7 @@ public partial class BreadcrumbBar : UserControl
             }
         };
         OpenOverflowMenu = menu;
-        menu.IsOpen = true;
+        Open(menu, OverflowButton);
     }
 
     /// <summary>パンくずの余白 (ボタン以外) を押した: 編集モードへ。</summary>

@@ -260,6 +260,9 @@ public partial class FileListView : UserControl
         }
     }
 
+    /// <summary>名前の変更の欄が出ているか (どれかの項目が編集中)。ペインの入れ替えを断る判定が読む。</summary>
+    internal bool IsRenameActive => _vm?.Items.Any(i => i.IsEditing) == true;
+
     /// <summary>
     /// 名前の変更の途中で表示が見えなくなった: 欄がフォーカスを失ったとき (<see cref="OnRenameLostFocus"/>) と同じく確定する
     /// (<see cref="FileListViewModel.CommitRenameAsync"/>。名前が同じなら何もしない)。本物のフォーカスでは、隠れた欄が少し遅れてフォーカスを失い
@@ -772,10 +775,19 @@ public partial class FileListView : UserControl
             return;
         }
         // 選び直すのは今の Rows に在る項目だけ (畳んだグループの項目は Items に在っても行が無いので足さない。0.2.5 設計 4.3)
-        var present = new HashSet<FileItemViewModel>(vm.Rows.OfType<FileItemViewModel>(), ReferenceEqualityComparer.Instance);
+        var rows = vm.Rows.OfType<FileItemViewModel>().ToList();
+        var present = new HashSet<FileItemViewModel>(rows, ReferenceEqualityComparer.Instance);
         var keep = previous.Where(present.Contains).ToList();
         if (keep.Count == 0)
         {
+            return;
+        }
+        // R08: 選び直しは、ViewModel へ最後に 1 回だけ渡す。1 個ずつ足して 1 個ごとに渡すと個数の 2 乗の仕事になり、6 万個の選択で UI スレッドが数分止まった。
+        // WPF は、並びを差し替えても、新しい並びに在る項目の選択を (順も) 保つ。読み直しのあとは、たいていもう合っているので、選び直さない
+        var kept = new HashSet<FileItemViewModel>(keep, ReferenceEqualityComparer.Instance);
+        if (List.SelectedItems.Count == keep.Count && List.SelectedItems.Cast<object>().All(o => o is FileItemViewModel f && kept.Contains(f)))
+        {
+            PushSelection();
             return;
         }
         if (keep.Count == present.Count)
@@ -784,11 +796,49 @@ public partial class FileListView : UserControl
             List.SelectAll();
             return;
         }
-        List.SelectedItems.Clear();
-        foreach (var i in keep)
+        if (present.Count - keep.Count < keep.Count && InRowOrder(rows, keep))
         {
-            List.SelectedItems.Add(i);
+            // 選ばない物のほうが少なく、選んだ順が並びの順と同じ (全選択から幾つか外した選択など。タブを切り替えて戻ったときに通る):
+            // 全部を選んでから、選ばない物を外す。WPF は SelectedItems へ 1 個足すたびに並びの全体を探すので、少ない側の数で済ませる。
+            // 選んだ順が並びの順と違うときは、この道を通さない (選択の先頭 = F2 の対象が変わるため。下の、順に足す道)
+            _marqueeBatch = true;
+            try
+            {
+                List.SelectedItems.Clear();
+                // 見出しの行は OnSelectionChanged が外す (DropHeadersFromSelection。まとめの間は ViewModel へ渡さない)
+                List.SelectAll();
+                foreach (var row in rows)
+                {
+                    if (!kept.Contains(row))
+                    {
+                        List.SelectedItems.Remove(row);
+                    }
+                }
+            }
+            finally
+            {
+                _marqueeBatch = false;
+            }
+            PushSelection();
+            return;
         }
+        // shortcut: 足す数 × 並びの長さの仕事が WPF の中に残る (数万個を、並びと違う順か、半分ほど選んだまま、タブを切り替えて戻ると、秒の単位で止まりうる)。
+        // 困る声が来たら、WPF の選択の中の作りを調べて、まとめて選ぶ道を作る (測ってから)
+        SelectItems(keep, add: false);
+    }
+
+    /// <summary><paramref name="keep"/> の順が、並び <paramref name="rows"/> の順と同じか (<paramref name="keep"/> は <paramref name="rows"/> の一部)。</summary>
+    private static bool InRowOrder(List<FileItemViewModel> rows, List<FileItemViewModel> keep)
+    {
+        var next = 0;
+        foreach (var row in rows)
+        {
+            if (next < keep.Count && ReferenceEquals(row, keep[next]))
+            {
+                next++;
+            }
+        }
+        return next == keep.Count;
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1129,6 +1179,28 @@ public partial class FileListView : UserControl
                 vm.CancelRename(item);
                 FocusItem(item);
                 break;
+            case Key.Tab when (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None:
+                // 確定して、次 (Shift なら前) の項目の名前の変更へ (V02)。使えない名前は Enter と同じく欄を開いたまま
+                e.Handled = true;
+                if (!item.IsEditing)
+                {
+                    break;
+                }
+                if (vm.RenameProblem(item) is { } tabReason)
+                {
+                    ShowRenameWarning(box, tabReason);
+                    break;
+                }
+                if (vm.CommitRenameAndMove(item, backward: Keyboard.Modifiers == ModifierKeys.Shift) is { } next)
+                {
+                    List.SelectedItems.Clear();
+                    List.SelectedItem = next;
+                }
+                else
+                {
+                    FocusItem(item);
+                }
+                break;
         }
         // それ以外のキーは TextBox に任せる (一覧のキー操作には回さない)
         return true;
@@ -1410,6 +1482,13 @@ public partial class FileListView : UserControl
         if (_toggleRunKey is not null)
         {
             // 見出しの開閉で始まった押下の連なり: 何も開かない (畳んで行がずれると、2 回目の押下は押していない項目の上に来る。最終の直し W5)
+            return true;
+        }
+        if (_vm is { } up && up.Main.Settings.List.DoubleClickBlankGoesUp && _pressHeader is null && StartsMarqueeAt(source, _pressPoint))
+        {
+            // 何も無い所 (矩形選択が始まる所と同じ決まり。見出しの上は除く。文字の空のセルは行の一部で、項目を開く) で、設定がオンなら上のフォルダーへ (Back と同じ道)。
+            // 行の上の空き (最後の列より右など) も含むので、項目を開く分かれ道より先に見る
+            up.GoToParent();
             return true;
         }
         if (_vm is { } vm && ItemAt(source) is { IsEditing: false } item)
@@ -1965,19 +2044,27 @@ public partial class FileListView : UserControl
         {
             if (d is TextBlock { Name: "NameText" } text)
             {
-                if (text.Visibility != Visibility.Visible)
-                {
-                    return false;
-                }
-                var x = List.TranslatePoint(pressInList, text).X;
-                return x >= 0 && x <= NameTextWidth(text);
+                return OnNameText(text, pressInList);
             }
-            if (d is ListViewItem)
+            if (d is ListViewItem row)
             {
-                return false;
+                // 詳細表示: 名前の文字の要素の外 (列の右の余白など) で押しても、名前の上の幅 (V01) の中なら名前の上。矩形選択 (StartsMarqueeAt) と同じ求め方。
+                // アイコン・タイル表示では、今までどおり文字の要素の上だけ (外部の点検 (V01〜V03) の 2)
+                return _vm?.Mode == ViewMode.Details && FindDescendant<TextBlock>(row, t => t.Name == "NameText") is { } rowText
+                    && OnNameText(rowText, pressInList);
             }
         }
         return false;
+    }
+
+    private bool OnNameText(TextBlock text, Point pressInList)
+    {
+        if (text.Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+        var column = NameColumnFromText(text);
+        return MarqueeMath.OnNameText(List.TranslatePoint(pressInList, text).X, NameTextWidth(text), column?.Left, column?.Width ?? 0);
     }
 
     /// <summary>名前の文字の描かれている幅 (列より長くて切り詰められているときは TextBlock の幅)。</summary>

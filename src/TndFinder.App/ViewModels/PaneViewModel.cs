@@ -49,6 +49,17 @@ public sealed partial class PaneViewModel : ObservableObject
     [ObservableProperty]
     private bool _isTabDropTarget;
 
+    /// <summary>
+    /// タブの列の左端に、ペインをつかむ印を出すか (R06 のドラッグ、設計書 2026-12-02 の 6.5): 親タブの見えているペインが 2 つ以上で、スポットライトでないとき。
+    /// 分割・ペインの数・スポットライトの入り切りは、どれも <see cref="GroupViewModel.Sync"/> を通るので、そこで合わせる。
+    /// </summary>
+    [ObservableProperty]
+    private bool _showsSwapGrip;
+
+    /// <summary>ペインのドラッグでつかまれている間だけ true (カードを薄くする)。立てて下ろすのは、ドラッグしている <see cref="Controls.TabStrip"/> だけ。</summary>
+    [ObservableProperty]
+    private bool _isSwapDragSource;
+
     public PaneViewModel(MainViewModel main, PaneModel model)
     {
         _main = main;
@@ -227,6 +238,9 @@ public sealed partial class PaneViewModel : ObservableObject
     /// <summary>同じグループの別のペインの末尾へ移す (ピン留めはピン留めの範囲の末尾へ)。</summary>
     public void MoveTabToPane(TabViewModel tab, PaneViewModel target) => _main.Guard(() =>
         Service.MoveTab(tab.Model, target.Model, InsertIndexAtEnd(target.Model, tab.Model.Pinned)));
+
+    /// <summary>このペインと <paramref name="other"/> を、今の位置で入れ替える (タブのメニュー)。</summary>
+    public void SwapWith(PaneViewModel other) => _main.SwapPanes(this, other);
 
     /// <summary>
     /// tab をこのペインから target の index の位置へ移す。index は target のピン留めの範囲の規則で丸める

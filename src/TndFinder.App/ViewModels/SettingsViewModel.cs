@@ -635,14 +635,21 @@ public sealed partial class SettingsViewModel : ObservableObject
                     "タイトルバー・左側・面の 3 か所の色が変わります。ライトとダークのどちらでも、同じ名前の色になります。ハイコントラストのときは使いません"),
                 Choice("密度", new ChoiceOption[] { new("Normal", "標準"), new("Compact", "詰める") },
                     () => s.List.Density, v => s.List.Density = v, SettingsScope.List, "一覧の詳細表示・左ペインのお気に入り・フォルダーツリーの行の高さ (標準 28、詰める 24)"),
+                Toggle("親タブをタイトルバーに並べる", () => s.Appearance.CustomTitleBar, v => s.Appearance.CustomTitleBar = v, SettingsScope.None,
+                    "次の起動から反映されます。オフにすると Windows 標準のタイトルバーに戻り、親タブはその下の行に並びます (窓の動きに困ったとき用)"),
+            }),
+            // 一覧の動き (0.7.1。0.7.0 の試用の T02: 外観にオンオフの行が在るのは据わりが悪いので移した。設定のキー (list.*) は同じ)
+            new("一覧", new SettingItem[]
+            {
                 // list.showHidden (0.2.4 K05): SettingsApplier の List の分で、開いている全部の一覧を読み直さずに組み立て直す
                 Toggle("隠しファイルと隠しフォルダーを表示する", () => s.List.ShowHidden, v => s.List.ShowHidden = v, SettingsScope.List,
                     "オフ (既定) のとき、隠し属性の項目と、名前が ~$ で始まる項目 (Office の一時ファイル) を、一覧とツリーに出しません。"),
                 // list.datedFolderPrefix (0.6.0 設計 5.4): 作る時に読むので反映は無い (保存だけ)。MM (月) と mm (分) を区別して比べる
                 Choice("日付付きの新しいフォルダーの、日付の書式", DatedFolderFormats(s.List.DatedFolderPrefix),
                     () => s.List.DatedFolderPrefix, v => s.List.DatedFolderPrefix = v, SettingsScope.None, exactMatch: true, optionsFor: DatedFolderFormats),
-                Toggle("親タブをタイトルバーに並べる", () => s.Appearance.CustomTitleBar, v => s.Appearance.CustomTitleBar = v, SettingsScope.None,
-                    "次の起動から反映されます。オフにすると Windows 標準のタイトルバーに戻り、親タブはその下の行に並びます (窓の動きに困ったとき用)"),
+                // list.doubleClickBlankGoesUp: 押す時に読むので反映は無い (保存だけ)
+                Toggle("一覧の何も無い所のダブルクリックで、上のフォルダーへ移る", () => s.List.DoubleClickBlankGoesUp, v => s.List.DoubleClickBlankGoesUp = v, SettingsScope.None,
+                    "何も無い所は、行の無い所、最後の列より右、名前の文字より右の空きです (ドラッグで矩形選択が始まる所と同じ)。オンにすると、そこでのダブルクリックは項目を開きません"),
             }),
             new("タブ", new SettingItem[]
             {
@@ -673,10 +680,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             new("ツリー", new SettingItem[]
             {
                 Toggle("ツリーを表示する", () => s.Tree.Visible, v => s.Tree.Visible = v, SettingsScope.Tree,
-                    "Ctrl+B でも切り替えられます。「機能」の「フォルダーツリー」がオフのときは出ません"),
+                    "Ctrl+B でも切り替えられます。「機能」の「フォルダーツリー」がオフのときは出ません。下の「親タブごとに覚える」がオンの間は、まだ覚えていない親タブの値になります"),
+                Toggle("左ペインの表示 / 非表示を、親タブごとに覚える", () => s.Tree.PerGroupVisible, v => s.Tree.PerGroupVisible = v, SettingsScope.Tree,
+                    "オンにすると、Ctrl+B とツールバーのボタンは、今の親タブだけに効きます。幅と「ツリー / お気に入り」は、全部の親タブで共通です"),
                 Choice("左ペインに出すもの", new ChoiceOption[] { new(TreeSettings.SideModeFavorites, "お気に入り"), new(TreeSettings.SideModeTree, "フォルダーツリー") },
                     () => s.Tree.SideMode, v => s.Tree.SideMode = v, SettingsScope.Tree,
-                    "左ペインの上の「ツリー | お気に入り」でも切り替えられます。幅と表示 / 非表示は共通です"),
+                    "左ペインの上の「ツリー | お気に入り」でも切り替えられます。幅は共通です"),
                 Toggle("アクティブなタブに追従する", () => s.Tree.FollowActiveTab, v => _main.Tree.FollowActiveTab = v, SettingsScope.None),
                 Toggle("ネットワーク上のフォルダーでも追従して展開する", () => s.Tree.FollowLoadsNetwork, v => s.Tree.FollowLoadsNetwork = v, SettingsScope.None,
                     "接続を確かめられているネットワーク ドライブで、まだ開いていないフォルダーも読んでたどります。次の追従から反映されます"),
@@ -711,6 +720,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 Toggle("お気に入りバー", () => s.Features.FavoritesBar, v => s.Features.FavoritesBar = v, SettingsScope.Bars),
                 Toggle("ステータスバー", () => s.Features.StatusBar, v => s.Features.StatusBar = v, SettingsScope.Bars),
                 Toggle("フィルターバー (一覧の絞り込み欄)", () => s.Features.FilterBar, v => s.Features.FilterBar = v, SettingsScope.List),
+                Toggle("ペインごとのアドレス欄も出す", () => s.Features.PaneAddressRows, v => s.Features.PaneAddressRows = v, SettingsScope.Bars,
+                    "オンにすると、分割した各ペインの中にも、アドレスと絞り込みの行を出します。上の行は、いつも出ます。"),
                 Toggle("閉じたタブを戻す (Ctrl+Shift+T)", () => s.Features.UndoCloseTab, v => s.Features.UndoCloseTab = v, SettingsScope.Commands),
             }),
         };

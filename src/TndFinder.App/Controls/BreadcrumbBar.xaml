@@ -87,9 +87,11 @@
             </Setter>
         </Style>
 
-        <DataTemplate x:Key="CrumbTemplate" DataType="{x:Type vm:Crumb}">
+        <!-- The item is a reusable slot (CrumbSlot): when the bar is rebound, the slots keep their views and only swap the crumb inside (R09 Task 7b, speed).
+             The panel's DataContext is the crumb, so the buttons inside see a Crumb as before. -->
+        <DataTemplate x:Key="CrumbTemplate" DataType="{x:Type controls:CrumbSlot}">
             <!-- DockPanel, not StackPanel: when the panel gives the leftmost kept crumb less than it wants, the label trims with an ellipsis. -->
-            <DockPanel Height="24" VerticalAlignment="Center" LastChildFill="True">
+            <DockPanel Height="24" VerticalAlignment="Center" LastChildFill="True" DataContext="{Binding Crumb}">
                 <!-- The chevron opens the sibling folder menu: the folders inside this crumb's folder (0.6.0, design 2026-11-28 5.5). The wrapper swallows
                      a press in the gap around the button so it does not enter edit mode. A right click on it still opens the address menu (RoutesToAncestorMenu).
                      After the last crumb (the current folder) it is collapsed: it would point at nothing (final F12). -->
@@ -126,7 +128,7 @@
                 </Button>
             </DockPanel>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsLast}" Value="True">
+                <DataTrigger Binding="{Binding Crumb.IsLast}" Value="True">
                     <Setter TargetName="CrumbText" Property="FontWeight" Value="SemiBold" />
                     <Setter TargetName="CrumbText" Property="Foreground" Value="{DynamicResource Tnd.Text1}" />
                     <!-- The current place is not a link: a click on it falls through to the bar and starts editing. -->
@@ -263,7 +265,6 @@
                         <controls:PlainPeerItemsControl x:Name="CrumbItems"
                                                         Focusable="False"
                                                         HorizontalAlignment="Left"
-                                                        ItemsSource="{Binding Crumbs}"
                                                         ItemTemplate="{StaticResource CrumbTemplate}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>

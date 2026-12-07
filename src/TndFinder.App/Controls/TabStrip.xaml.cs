@@ -286,6 +286,7 @@ public partial class TabStrip : UserControl
     {
         // 元の場所が無くなる (隠れる・外される・別のペインにつなぎ替わる): 写しは戻さずにすぐ消す
         EndDrag(DragEnd.Remove);
+        CancelPaneDrag();
         TrackTabHover(null);
         _wheelAccum = 0;
         _pendingScroll = null;
@@ -531,6 +532,11 @@ public partial class TabStrip : UserControl
         {
             UpdateSelectedTabLook();
         }
+        else if (e.PropertyName == nameof(PaneViewModel.ShowsSwapGrip) && _pane is { ShowsSwapGrip: false })
+        {
+            // 見えているペインが 1 つになった・スポットライトに入った: ペインのドラッグをやめる (設計書 2026-12-02 の 6.5)
+            CancelPaneDrag();
+        }
     }
 
     /// <summary>選択中のタブの背景と枠を、ペインの状態 (アクティブかどうか) に合わせる (設計 5.6 の表)。</summary>
@@ -551,8 +557,13 @@ public partial class TabStrip : UserControl
 
     // ---- 左ボタン: アクティブ化・押下・並べ替え ----
 
-    private void OnPreviewLeftDown(object sender, MouseButtonEventArgs e) =>
-        LeftDownCore(e.OriginalSource as DependencyObject, e.GetPosition(Surface), e.GetPosition(this));
+    private void OnPreviewLeftDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        LeftDownCore(source, e.GetPosition(Surface), e.GetPosition(this));
+        // ペインのドラッグ (つかむ印か余白。タブの押下とは重ならない)。処理済みにしない (余白のダブルクリック・中クリックは今までどおり)
+        PaneDragDownCore(source, e.GetPosition(Surface), e.GetPosition(this));
+    }
 
     /// <summary>
     /// 左ボタンの押下 (<see cref="OnPreviewLeftDown"/>): 当たったタブ (<see cref="HitTabAt"/>。タブとタブの間はその半分の側のタブ) を押下中にして、すぐアクティブにする
@@ -591,6 +602,7 @@ public partial class TabStrip : UserControl
 
     private void OnPreviewMouseMove(object sender, MouseEventArgs e)
     {
+        // ペインのドラッグの移動は、押した時から窓のトンネルの知らせで受ける (TabStrip.PaneDrag.cs の OnPaneWindowMouseMove)。ここでは扱わない
         if (_pressTab is null)
         {
             return;
@@ -643,6 +655,7 @@ public partial class TabStrip : UserControl
 
     private void OnPreviewLeftUp(object sender, MouseButtonEventArgs e)
     {
+        // ペインのドラッグの離しは、押した時から窓のトンネルの知らせで受ける (TabStrip.PaneDrag.cs の OnPaneWindowLeftUp)。ここでは扱わない
         if (_pressTab is null)
         {
             return;
@@ -687,6 +700,8 @@ public partial class TabStrip : UserControl
         {
             CancelDrag();
         }
+        // ペインのドラッグも同じ入口でやめる (自分で放したときは、状態を先に下ろしてあるので何もしない)
+        CancelPaneDrag();
     }
 
     private void OnDragKeyDown(object sender, KeyEventArgs e)
@@ -1338,7 +1353,9 @@ public partial class TabStrip : UserControl
         }
         var inButton = IsInsideButton(source);
         var (tab, _) = inButton ? (null, null) : HitTabAt(source, inSurface);
-        var onBackground = !inButton && tab is null;
+        // つかむ印 (ペインのドラッグ) は押せない絵で、余白ではない (ダブルクリックで新しいタブを開かない。中クリックで閉じたタブを戻さない)
+        var onGrip = source is not null && IsInPaneGrip(source);
+        var onBackground = !inButton && !onGrip && tab is null;
 
         // WPF の ClickCount は位置と時間だけで数える。タブを閉じた直後の 2 回目の押下は、詰まって空いた
         // 余白に落ちて「余白の 2 回目」に数えられる。余白の操作は、押下の始まりから余白だったときだけにする。
@@ -1347,7 +1364,7 @@ public partial class TabStrip : UserControl
         {
             _lastLeftOnBackground = onBackground;
         }
-        if (inButton)
+        if (inButton || onGrip)
         {
             return false;
         }
@@ -1506,6 +1523,15 @@ public partial class TabStrip : UserControl
         }
         toPane.IsEnabled = toPane.Items.Count > 0;
         menu.Items.Add(toPane);
+
+        var swap = new MenuItem { Header = "このペインを入れ替える(_W)" };
+        foreach (var target in pane.OtherPanes)
+        {
+            var t = target;
+            swap.Items.Add(Item($"ペイン {t.Number} と入れ替える", () => pane.SwapWith(t)));
+        }
+        swap.IsEnabled = swap.Items.Count > 0;
+        menu.Items.Add(swap);
 
         var toGroup = new MenuItem { Header = "別の親タブへ移動(_G)" };
         foreach (var target in pane.OtherGroups)

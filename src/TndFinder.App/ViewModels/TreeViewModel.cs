@@ -1452,7 +1452,9 @@ public sealed partial class TreeViewModel : ObservableObject
         var handed = false;
         try
         {
-            var creating = ops.CreateAsync(target, name, folder: true);
+            // 帳簿で、関わりの在る前の操作を待つときだけ知らせる (R08)
+            var creating = ops.CreateAsync(target, name, folder: true,
+                onWaiting: () => _main.StatusBar.ShowTransient(FileListViewModel.CreateWaitingStatus, 5));
             handed = true;
             result = await creating.ConfigureAwait(true);
             record = UndoService.ForCreate(result, name, folder: true);

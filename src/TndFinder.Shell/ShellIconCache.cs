@@ -63,7 +63,7 @@ public sealed class ShellIconCache : IDisposable
     public Task<ImageSource> GetAsync(string pathOrParsingName, bool isDirectory, uint attributes, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var path = (pathOrParsingName ?? string.Empty).Trim();
+        var path = PathNormalizer.TrimPath(pathOrParsingName);
         var (key, load) = Plan(path, isDirectory, attributes);
 
         if (_cache.TryGetValue(key, out var hit))

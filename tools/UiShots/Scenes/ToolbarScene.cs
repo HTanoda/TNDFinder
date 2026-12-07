@@ -63,15 +63,17 @@ internal sealed class ToolbarScene : IScene
         {
             var row = (FrameworkElement)window.FindName("ToolBarRow")!;
             var favorites = (FrameworkElement)window.FindName("FavoritesRow")!;
+            // R09: ツールバーとお気に入りバーの間には、窓の上のアドレスの行が在る
+            var topRow = AddressRows.TopRow(window);
             var surface = hc ? Rgb(SystemColors.WindowColor) : Opaque(DesignTokens.Get(Token.Surface, dark));
             var stroke = hc ? Rgb(SystemColors.WindowTextColor) : Over(DesignTokens.Get(Token.Stroke, dark), surface);
             var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
             var bmp = Ui.RenderWindowContent(window, scale);
             var x = root.ActualWidth - 60;
-            Isolation.Check(favorites.IsVisible && Math.Abs(Offset(favorites, root).Y - (Offset(row, root).Y + 44)) < 0.01,
-                $"お気に入りバーがツールバーのすぐ下に出た (上端 {Offset(favorites, root).Y:0.##})");
+            Isolation.Check(favorites.IsVisible && Math.Abs(Offset(favorites, root).Y - (Offset(topRow, root).Y + topRow.ActualHeight)) < 0.01,
+                $"お気に入りバーが窓の上のアドレスの行のすぐ下に出た (上端 {Offset(favorites, root).Y:0.##}、アドレスの行の下端 {Offset(topRow, root).Y + topRow.ActualHeight:0.##})");
             CheckPixel(bmp, Local(row, root, x, 43.5), stroke, "お気に入りバーあり: ツールバーの下の 1 px = 行の Surface の上の Stroke");
-            CheckPixel(bmp, Local(favorites, root, x, 1.5), surface, "お気に入りバーあり: 線の下はお気に入りバーの Surface");
+            CheckPixel(bmp, Local(topRow, root, x, 1.5), surface, "お気に入りバーあり: 線の下は窓の上のアドレスの行の Surface");
             context.ShootRegion(new Rect(0, 40, 1280, 80), 2, "favorites-bar");
         }
         finally
@@ -183,6 +185,8 @@ internal sealed class ToolbarScene : IScene
         CheckPixel(bmp, Local(row, root, emptyX, 43.5), stroke, "行の下の 1 px (y 43) = 行の Surface の上の Stroke");
         CheckPixel(bmp, Local(row, root, emptyX, 42.5), surface, "その 1 つ上 (y 42) = Surface");
         CheckPixel(bmp, Local(row, root, emptyX, 20), surface, "行の地 = Surface");
+        // R09: 線のすぐ下は、窓の上のアドレスの行の Surface (お気に入りバーなし。ありの形は CheckLineAboveFavoritesBar)
+        CheckPixel(bmp, Local(AddressRows.TopRow(window), root, emptyX, 1.5), surface, "お気に入りバーなし: 線の下は窓の上のアドレスの行の Surface");
 
         // ---- ドライブのボタン ----
         var kinds = driveButtons.Select(b => ((DriveButtonViewModel)b.DataContext).DotKind).ToList();

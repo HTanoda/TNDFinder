@@ -347,6 +347,49 @@ public class WorkspaceJsonTests
     }
 
     [Fact]
+    public void Serialize_SideVisibleNull_IsNotWritten()
+    {
+        // 見張り: 覚えていない (null) 親タブには、キーそのものが書かれない
+        Assert.DoesNotContain("SideVisible", WorkspaceJson.Serialize(MakeWorkspace()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RoundTrip_SideVisible(bool value)
+    {
+        var w = MakeWorkspace();
+        w.Groups[1].SideVisible = value;
+
+        var json = WorkspaceJson.Serialize(w);
+        var r = WorkspaceJson.Deserialize(json);
+
+        Assert.Contains("\"SideVisible\":" + (value ? "true" : "false"), json);
+        Assert.Equal(value, r.Groups[1].SideVisible);
+        Assert.Null(r.Groups[0].SideVisible);
+    }
+
+    [Fact]
+    public void Deserialize_WithoutSideVisible_ReadsNull()
+    {
+        // 見張り: この項目の無い JSON (0.6.1 以前の形) は読めて、null
+        var r = WorkspaceJson.Deserialize("{\"SchemaVersion\":1,\"Groups\":[{\"Id\":\"bbbbbbbb-0000-0000-0000-000000000001\",\"Name\":\"作業\","
+            + "\"Locked\":false,\"Layout\":{\"Kind\":\"Single\",\"Ratios\":[]},\"Panes\":[],\"ActivePaneIndex\":0}],\"ActiveGroupIndex\":0,\"ClosedTabs\":[],\"Favorites\":[]}");
+
+        Assert.Null(r.Groups[0].SideVisible);
+    }
+
+    [Fact]
+    public void VersionFor_SideVisibleSet_IsStill1()
+    {
+        // 見張り: 非表示のペインが無ければ、SideVisible を覚えていても版は 1 のまま (古い版でも開ける)
+        var w = MakeWorkspace();
+        w.Groups[0].SideVisible = false;
+
+        Assert.Equal(1, WorkspaceJson.VersionFor(w));
+    }
+
+    [Fact]
     public void Deserialize_Version1Shape_HiddenPanesEmpty()
     {
         // 0.2.2 の形: HiddenPanes と RatiosByKind の項目そのものが無い

@@ -24,6 +24,8 @@ public static class CommandIds
     public const string Pane5 = "pane.5";
     public const string Pane6 = "pane.6";
     public const string PaneCycle = "pane.cycle";
+    public const string PaneSwapNext = "pane.swapNext";
+    public const string PaneSwapPrev = "pane.swapPrev";
 
     public const string GroupNext = "group.next";
     public const string GroupPrev = "group.prev";

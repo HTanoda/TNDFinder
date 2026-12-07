@@ -377,6 +377,9 @@ internal sealed class UndoScene : IScene
             {
                 var got = KeyBindingService.ShouldHandle(CommandIds.EditUndo, Key.Z, ModifierKeys.Control, kind);
                 Isolation.Check(got == expect, $"(12) ShouldHandle(edit.undo, Ctrl+Z, {kind}) = {got} (期待 {expect})");
+                // 削除の和音 (Ctrl+D) は一覧だけ (入力欄・ツリー・タブバーで押して、見ていない一覧の選択を削除しない)
+                var del = KeyBindingService.ShouldHandle(CommandIds.ListDelete, Key.D, ModifierKeys.Control, kind);
+                Isolation.Check(del == (kind == KeyFocusKind.List), $"(12) ShouldHandle(list.delete, Ctrl+D, {kind}) = {del} (期待 {kind == KeyFocusKind.List})");
             }
             var strip = PaneChecks.StripOf(ViewOf(window, pane)!);
             callsBefore = calls.Count;
@@ -1021,12 +1024,12 @@ internal sealed class UndoScene : IScene
     }
 
     /// <summary>実行して 1 つ戻した、の結果 (行き先なし)。</summary>
-    private static UndoExecution Proceeded() =>
+    internal static UndoExecution Proceeded() =>
         new(new UndoDecision(UndoOutcome.Proceed, new[] { 0 }, new[] { UndoVerdict.Go }),
             new UndoReport(1, null, 0, new Dictionary<UndoVerdict, int>(), 0, 0, 0, 0, 0, Array.Empty<string>(), Array.Empty<string>(), null, 0));
 
     /// <summary>差し替えの結果に付ける架空の記録の値 (控えの番号・日時は作り物。戻す操作は差し替えなので読まれない)。</summary>
-    private static IReadOnlyList<UndoItem> ItemsFor(string what, IReadOnlyList<string> paths, IReadOnlyDictionary<string, string> renameFrom)
+    internal static IReadOnlyList<UndoItem> ItemsFor(string what, IReadOnlyList<string> paths, IReadOnlyDictionary<string, string> renameFrom)
     {
         var stamp = new UndoStamp(new ItemId(1, 1, DateTimeOffset.UnixEpoch), false, 16, DateTimeOffset.UnixEpoch, null, null);
         var parent = new ItemId(1, 2, DateTimeOffset.UnixEpoch);
@@ -1039,5 +1042,5 @@ internal sealed class UndoScene : IScene
         };
     }
 
-    private static string Describe(UndoRecord? r) => r is null ? "なし" : $"{r.Kind}{(r.Marker is { } m ? "/" + m : "")} 「{r.FirstName}」 {r.Items.Count} 項目";
+    internal static string Describe(UndoRecord? r) => r is null ? "なし" : $"{r.Kind}{(r.Marker is { } m ? "/" + m : "")} 「{r.FirstName}」 {r.Items.Count} 項目";
 }

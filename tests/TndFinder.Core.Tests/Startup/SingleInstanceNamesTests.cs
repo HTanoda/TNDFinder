@@ -24,6 +24,15 @@ public class SingleInstanceNamesTests
     }
 
     [Fact]
+    public void NameEndingWithFullWidthSpace_IsADifferentFolder()
+    {
+        var x = SingleInstanceNames.For(BaseMutex, BasePipe, @"C:\tmp\x");
+        var wide = SingleInstanceNames.For(BaseMutex, BasePipe, "C:\\tmp\\x\u3000");
+        Assert.NotEqual(x.Mutex, wide.Mutex);
+        Assert.NotEqual(x.Pipe, wide.Pipe);
+    }
+
+    [Fact]
     public void DifferentFolders_GiveDifferentNames_AndDifferFromTheBase()
     {
         var x = SingleInstanceNames.For(BaseMutex, BasePipe, @"C:\tmp\x");

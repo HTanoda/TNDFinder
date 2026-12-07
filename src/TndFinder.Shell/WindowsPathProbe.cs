@@ -49,7 +49,7 @@ public sealed class WindowsPathProbe : IPathProbe
     {
         ct.ThrowIfCancellationRequested();
         var wall = Stopwatch.StartNew();
-        var target = (path ?? string.Empty).Trim();
+        var target = PathNormalizer.TrimPath(path);
         var key = PathNormalizer.RootOf(target) ?? target;
 
         using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);

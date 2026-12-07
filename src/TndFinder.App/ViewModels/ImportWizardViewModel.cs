@@ -287,7 +287,7 @@ public sealed partial class ImportWizardViewModel : ObservableObject
         PreviewText = "";
         Warnings.Clear();
         ErrorText = "";
-        var dir = TablacusDir.Trim();
+        var dir = PathNormalizer.TrimPath(TablacusDir);
         if (dir.Length == 0)
         {
             FolderStatus = FolderHint;
@@ -327,7 +327,7 @@ public sealed partial class ImportWizardViewModel : ObservableObject
         {
             return;
         }
-        var dir = TablacusDir.Trim();
+        var dir = PathNormalizer.TrimPath(TablacusDir);
         var map = BuildDriveMap();
         var policy = Policy;
         await RunAsync("取り込んでいます…", async () =>
@@ -364,7 +364,7 @@ public sealed partial class ImportWizardViewModel : ObservableObject
         foreach (var row in Drives)
         {
             var letter = (row.Letter ?? "").Trim();
-            var unc = (row.Unc ?? "").Trim();
+            var unc = PathNormalizer.TrimPath(row.Unc);
             if (letter.Length == 0 || !char.IsAsciiLetter(letter[0]) || !unc.StartsWith(@"\\", StringComparison.Ordinal))
             {
                 continue;
@@ -413,10 +413,10 @@ public sealed partial class ImportWizardViewModel : ObservableObject
         {
             return;
         }
-        var path = BundlePath.Trim();
+        var path = PathNormalizer.TrimPath(BundlePath);
         var rules = Rules
             .Where(r => !string.IsNullOrWhiteSpace(r.From))
-            .Select(r => (r.From.Trim(), (r.To ?? "").Trim()))
+            .Select(r => (PathNormalizer.TrimPath(r.From), PathNormalizer.TrimPath(r.To)))
             .ToList();
         await RunAsync("読み込んでいます…", async () =>
         {

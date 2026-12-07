@@ -17,6 +17,8 @@ namespace TndFinder.Shell;
 /// <para>
 /// すべて <see cref="ShellStaWorker"/> の STA スレッドで実行する (<c>IFileOperation</c> は STA を要求し、
 /// 操作中はその呼び出しの中でダイアログのメッセージを汲む)。UI スレッドは塞がない。
+/// 名前の変更・新規作成・削除は、帳簿 (<see cref="Gate"/>) に載せ、先に出した関わりの在る操作が終わるまで待つ (R08。設計書 5.5)。
+/// 待ちが明けたら、名前の変更・新規作成は、その操作だけのスレッドで、削除は作業用スレッドで走る。移動と「元に戻す」の口は、帳簿を通さない。
 /// </para>
 /// <para>
 /// 失敗 (<see cref="COMException"/>、利用者の中止など) は <see cref="AppLog.Warn"/> に記録して、戻り値のある操作は
@@ -64,12 +66,17 @@ public sealed class ShellFileOps
     private readonly AppLog _log;
     private readonly ShellStaWorker _worker;
 
-    public ShellFileOps(IntPtr ownerHwnd, AppLog log, ShellStaWorker worker)
+    /// <param name="gate">終わっていない操作の帳簿 (R08。アプリに 1 つ)。null なら、このインスタンスだけの帳簿を作る。</param>
+    public ShellFileOps(IntPtr ownerHwnd, AppLog log, ShellStaWorker worker, FileOpGate? gate = null)
     {
         _ownerHwnd = ownerHwnd;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
+        Gate = gate ?? new FileOpGate();
     }
+
+    /// <summary>名前の変更・新規作成・見直しつきの削除が載る帳簿 (設計書 5.2・5.5)。</summary>
+    public FileOpGate Gate { get; }
 
     /// <summary>
     /// 削除する。既定はごみ箱へ (元に戻せる)。<paramref name="permanent"/> のときは <c>FOF_ALLOWUNDO</c> を外す (完全に削除)。
@@ -92,17 +99,20 @@ public sealed class ShellFileOps
         if (DeleteOverrideForHarness is { } run)
         {
             // 確認用ハーネスだけ: シェルに渡さず、渡すはずだった引数を控えさせる (ごみ箱・ネットワークに触れずにフラグを確かめるため)。
-            // 差し替えが投げたら、シェルの前 (項目を開く所) で投げたのと同じに扱う (RunAsync と同じ分け方)
-            try
+            // 差し替えが投げたら、シェルの前 (項目を開く所) で投げたのと同じに扱う (RunAsync と同じ分け方)。帳簿は通る (設計書 5.5)
+            return ThroughGateForHarness(FileOpKind.Delete, DeleteTouches(paths), null, () =>
             {
-                run(paths, flags);
-                return Task.FromResult(ShellFailure.None);
-            }
-            catch (Exception ex) when (IsExpectedFailure(ex) && !IsUserCancel(ex))
-            {
-                _log.Warn(Module, $"delete に失敗しました: {Describe(paths)} ({Summarize(ex)})");
-                return Task.FromResult(ShellFailure.BeforeShell);
-            }
+                try
+                {
+                    run(paths, flags);
+                    return Task.FromResult(ShellFailure.None);
+                }
+                catch (Exception ex) when (IsExpectedFailure(ex) && !IsUserCancel(ex))
+                {
+                    _log.Warn(Module, $"delete に失敗しました: {Describe(paths)} ({Summarize(ex)})");
+                    return Task.FromResult(ShellFailure.BeforeShell);
+                }
+            });
         }
 
         return DeleteCoreAsync(paths, flags);
@@ -110,6 +120,7 @@ public sealed class ShellFileOps
 
     private async Task<ShellFailure> DeleteCoreAsync(IReadOnlyList<string> paths, OperationFlags flags)
     {
+        var route = new GateRoute(DeleteTouches(paths), null, OwnThread: false);
         var progress = new Progress();
         await RunAsync<object>("delete", Describe(paths), flags, op =>
         {
@@ -130,7 +141,7 @@ public sealed class ShellFileOps
             {
                 DisposeAll(items);
             }
-        }, progress: progress).ConfigureAwait(false);
+        }, progress: progress, route: route).ConfigureAwait(false);
         return progress.FailedBeforeShell ? ShellFailure.BeforeShell : ShellFailure.None;
     }
 
@@ -140,7 +151,8 @@ public sealed class ShellFileOps
     /// 全部同じなら全部消す / 1 つでも違う・見に行けない・時間内に読めない → 何も消さない / 無くなっていた項目は外して残りを消す。
     /// フラグとシェルの扱いは <see cref="DeleteAsync"/> と同じ。確認用ハーネスの差し替え (<see cref="DeleteOverrideForHarness"/>) も、見直しのあと作業用スレッドの上で呼ぶ。
     /// </summary>
-    public Task<ShellDeleteResult> DeleteCheckedAsync(IReadOnlyList<string> paths, IReadOnlyList<DeleteSeen> seen, bool permanent, bool warnIfNotRecycled)
+    public Task<ShellDeleteResult> DeleteCheckedAsync(IReadOnlyList<string> paths, IReadOnlyList<DeleteSeen> seen, bool permanent, bool warnIfNotRecycled,
+        Action? onWaiting = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(seen);
@@ -153,11 +165,13 @@ public sealed class ShellFileOps
         LastDeleteFlags = flags;
         return paths.Count == 0
             ? Task.FromResult(new ShellDeleteResult(null, ShellFailure.None))
-            : DeleteCheckedCoreAsync(paths, seen, flags);
+            : DeleteCheckedCoreAsync(paths, seen, flags, onWaiting);
     }
 
-    private async Task<ShellDeleteResult> DeleteCheckedCoreAsync(IReadOnlyList<string> paths, IReadOnlyList<DeleteSeen> seen, OperationFlags flags)
+    private async Task<ShellDeleteResult> DeleteCheckedCoreAsync(IReadOnlyList<string> paths, IReadOnlyList<DeleteSeen> seen, OperationFlags flags, Action? onWaiting)
     {
+        // 帳簿に載せて待ち、作業用スレッドに積む (見直しと差し替えは、今までどおり作業用スレッドの上。削除どうしの順は帳簿が決める。設計書 5.5)
+        var route = new GateRoute(DeleteTouches(paths), onWaiting, OwnThread: false);
         var progress = new Progress();
         DeleteRecheckDecision? decision = null;
         UndoCapture? capture = null;
@@ -209,7 +223,7 @@ public sealed class ShellFileOps
             {
                 DisposeAll(items);
             }
-        }, progress: progress).ConfigureAwait(false);
+        }, progress: progress, route: route).ConfigureAwait(false);
         var failure = progress.FailedBeforeShell ? ShellFailure.BeforeShell : ShellFailure.None;
         if (harnessIssued is not null && UndoForHarness is { } attach)
         {
@@ -330,7 +344,7 @@ public sealed class ShellFileOps
     /// シェルの名前の変更は、「:」「/」「\」を含む名前を受け取ると戻ってこない (0.2.5 の試用、2026-11-20。進行状況の窓が 0% のまま止まった)。
     /// 呼び出し元は、先に同じ規則で確かめて利用者に理由を見せる (ここは、どの経路から来ても止まらないための最後の守り)。
     /// </summary>
-    public Task<ShellRenameResult> RenameReportingAsync(string path, string newName)
+    public Task<ShellRenameResult> RenameReportingAsync(string path, string newName, Action? onWaiting = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(newName);
@@ -340,34 +354,39 @@ public sealed class ShellFileOps
         }
         if (RenameResultOverrideForHarness is { } runResult)
         {
-            // 確認用ハーネスだけ: シェルに渡さず、差し替えが返した結果をそのまま返す (RenameResultOverrideForHarness の説明)
-            return Task.FromResult(runResult(path, newName));
+            // 確認用ハーネスだけ: シェルに渡さず、差し替えが返した結果をそのまま返す (RenameResultOverrideForHarness の説明)。帳簿は通る (設計書 5.5)
+            return ThroughGateForHarness(FileOpKind.Rename, RenameTouches(path, newName), onWaiting, () => Task.FromResult(runResult(path, newName)));
         }
         if (RenameOverrideForHarness is { } run)
         {
             // 確認用ハーネスだけ: シェルに渡さない (RenameOverrideForHarness の説明)。
             // 差し替えが投げたら、シェルの前 (項目を開く所) で投げたのと同じに扱う。
             // 差し替えを通ったときは記録の値を返さない (ハーネスは Task 9 の差し替えで記録を作る)
-            try
+            return ThroughGateForHarness(FileOpKind.Rename, RenameTouches(path, newName), onWaiting, () =>
             {
-                var renamedPath = run(path, newName);
-                var renamed = new ShellRenameResult(renamedPath, ShellFailure.None, renamedPath is null ? ShellOpOutcome.Failed : ShellOpOutcome.Done);
-                return renamedPath is not null && UndoForHarness is { } attach
-                    ? WithHarnessUndo(renamed, attach("rename", new[] { renamedPath }))
-                    : Task.FromResult(renamed);
-            }
-            catch (Exception ex) when (IsExpectedFailure(ex) && !IsUserCancel(ex))
-            {
-                _log.Warn(Module, $"rename に失敗しました: {PathRedactor.Tail(path)} ({Summarize(ex)})");
-                return Task.FromResult(new ShellRenameResult(null, ShellFailure.BeforeShell, ShellOpOutcome.Failed));
-            }
+                try
+                {
+                    var renamedPath = run(path, newName);
+                    var renamed = new ShellRenameResult(renamedPath, ShellFailure.None, renamedPath is null ? ShellOpOutcome.Failed : ShellOpOutcome.Done);
+                    return renamedPath is not null && UndoForHarness is { } attach
+                        ? WithHarnessUndo(renamed, attach("rename", new[] { renamedPath }))
+                        : Task.FromResult(renamed);
+                }
+                catch (Exception ex) when (IsExpectedFailure(ex) && !IsUserCancel(ex))
+                {
+                    _log.Warn(Module, $"rename に失敗しました: {PathRedactor.Tail(path)} ({Summarize(ex)})");
+                    return Task.FromResult(new ShellRenameResult(null, ShellFailure.BeforeShell, ShellOpOutcome.Failed));
+                }
+            });
         }
 
-        return RenameCoreAsync(path, newName);
+        return RenameCoreAsync(path, newName, onWaiting);
     }
 
-    private async Task<ShellRenameResult> RenameCoreAsync(string path, string newName)
+    private async Task<ShellRenameResult> RenameCoreAsync(string path, string newName, Action? onWaiting)
     {
+        // 帳簿に載せて待ち、その操作だけのスレッドで走らせる (設計書 5.5)
+        var route = new GateRoute(RenameTouches(path, newName), onWaiting, OwnThread: true);
         var progress = new Progress();
         var capture = UndoCapture.ForItems(new[] { path }, UndoReadersForTest);
         capture.Log = _log;
@@ -384,7 +403,7 @@ public sealed class ShellFileOps
             op.PerformOperations();
             AfterPerformForTest?.Invoke("rename");
             return Settle(op, "rename", PathRedactor.Tail(path), trail);
-        }, cancelled: ShellOpResult.Cancelled, failed: ShellOpResult.Failed, progress: progress).ConfigureAwait(false);
+        }, cancelled: ShellOpResult.Cancelled, failed: ShellOpResult.Failed, progress: progress, route: route).ConfigureAwait(false);
         LastNoticeReadTime = capture.NoticeReadTime;
         LastPreReadTime = capture.PreReadTime;
         return RenameResultOf(renamed, progress.FailedBeforeShell ? ShellFailure.BeforeShell : ShellFailure.None, capture)
@@ -530,13 +549,13 @@ public sealed class ShellFileOps
     /// <see cref="NewFolderAsync"/> / <see cref="NewFileAsync"/> と同じ操作で、中止と失敗を分けて返す (「+」の Popup: 中止なら何も言わない)。
     /// 使えない名前は呼び出しそのものから <see cref="ArgumentException"/>。
     /// </summary>
-    public Task<ShellOpResult> CreateAsync(string parentDir, string name, bool folder) =>
+    public Task<ShellOpResult> CreateAsync(string parentDir, string name, bool folder, Action? onWaiting = null) =>
         CreateOverrideForHarness is { } run
-            // 確認用ハーネスだけ: シェルに渡さない (「+」の小窓の確定の経路を、シェルの新規作成の記録に入れずに通す。feedback-3 H10)
-            ? CreatedForHarness(run(parentDir, name, folder))
+            // 確認用ハーネスだけ: シェルに渡さない (「+」の小窓の確定の経路を、シェルの新規作成の記録に入れずに通す。feedback-3 H10)。帳簿は通る (設計書 5.5)
+            ? ThroughGateForHarness(FileOpKind.Create, CreateTouches(parentDir, name), onWaiting, () => CreatedForHarness(run(parentDir, name, folder)))
             : folder
-                ? NewItemAsync("new-folder", parentDir, name, FileAttributes.Directory)
-                : NewItemAsync("new-file", parentDir, name, FileAttributes.Normal);
+                ? NewItemAsync("new-folder", parentDir, name, FileAttributes.Directory, onWaiting)
+                : NewItemAsync("new-file", parentDir, name, FileAttributes.Normal, onWaiting);
 
     /// <summary>
     /// 確認用ハーネスだけが設定する: 設定されていると <see cref="CreateAsync"/> はシェルを呼ばず、親フォルダー・名前・フォルダーかをこれに渡し、戻り値をそのまま返す
@@ -571,7 +590,7 @@ public sealed class ShellFileOps
     /// 新しいフォルダー / ファイルの共通部分。名前は <see cref="ItemNameRules"/> で先に確かめ、使えなければ <see cref="ArgumentException"/>
     /// (ワーカーに積む前なので、シェルには触れない)。
     /// </summary>
-    private Task<ShellOpResult> NewItemAsync(string what, string parentDir, string name, FileAttributes attributes)
+    private Task<ShellOpResult> NewItemAsync(string what, string parentDir, string name, FileAttributes attributes, Action? onWaiting = null)
     {
         ArgumentNullException.ThrowIfNull(parentDir);
         if (ItemNameRules.Validate(name) is { } reason)
@@ -596,7 +615,9 @@ public sealed class ShellFileOps
             AfterPerformForTest?.Invoke(what);
             LastNoticeReadTime = capture.NoticeReadTime;
             return Settle(op, what, PathRedactor.Tail(parentDir), trail);
-        }, cancelled: ShellOpResult.Cancelled, failed: ShellOpResult.Failed, progress: progress), capture), progress);
+        }, cancelled: ShellOpResult.Cancelled, failed: ShellOpResult.Failed, progress: progress,
+            // 帳簿に載せて待ち、その操作だけのスレッドで走らせる (設計書 5.5)
+            route: new GateRoute(CreateTouches(parentDir, name), onWaiting, OwnThread: true)), capture), progress);
     }
 
     /// <summary>全体が中止・失敗でも、受け取った成功の通知から作れた控えは返す (起きた変更の控え。Codex 1 回目 H)。</summary>
@@ -619,15 +640,22 @@ public sealed class ShellFileOps
     /// (呼び出し元の UI へ例外を出さない)。
     /// </summary>
     private Task<T?> RunAsync<T>(string what, string redactedTarget, OperationFlags flags, Func<ShellFileOperations, T?> body,
-        T? cancelled = null, T? failed = null, Progress? progress = null)
+        T? cancelled = null, T? failed = null, Progress? progress = null, GateRoute? route = null)
         where T : class
     {
-        // 種類ごとに「積んだ・走っている・始まる前に取り消した」を数える (終了時の待ちと WARN。Task 5 F7)
+        // 種類ごとに「積んだ・走っている・始まる前に取り消した」を数える (終了時の待ちと WARN。Task 5 F7)。
+        // 帳簿を通る操作も、載せた時 (ここ。同期) から、走り始めるか取り消すまでが「積んだ」(設計書 5.5。0 に見える間を作らない)
         var kind = (int)KindOf(what);
         Interlocked.Increment(ref _queuedByKind[kind]);
         try
         {
-            return QueueOnWorker(what, redactedTarget, flags, body, cancelled, failed, progress, kind);
+            if (route is not null)
+            {
+                // 載せる (同期。出した順に並ぶ)。門が閉じていれば、onCancelled がその場で 1 回数える
+                var entry = EnterGate((FileOpKind)kind, route.Touches, route.OnWaiting, () => CountCancelled(kind));
+                return RunGatedAsync(entry, route.OwnThread, what, redactedTarget, flags, body, cancelled, failed, progress, kind);
+            }
+            return QueueOnWorker(_worker, what, redactedTarget, flags, body, cancelled, failed, progress, kind);
         }
         catch
         {
@@ -636,6 +664,124 @@ public sealed class ShellFileOps
             throw;
         }
     }
+
+    /// <summary>帳簿を通る操作の、触る場所と知らせの受け口と、走らせるスレッド (true = その操作だけのスレッド。名前の変更・新規作成。false = 作業用スレッド。削除)。</summary>
+    private sealed record GateRoute(IReadOnlyList<FileOpTouch> Touches, Action? OnWaiting, bool OwnThread);
+
+    /// <summary>始まる前に取り消した (帳簿の門が閉じた・渡せなかった): 「積んだ」を減らし、「取り消した」を増やす。1 つの操作で 1 回だけ呼ぶ。</summary>
+    private void CountCancelled(int kind)
+    {
+        Interlocked.Decrement(ref _queuedByKind[kind]);
+        Interlocked.Increment(ref _cancelledByKind[kind]);
+    }
+
+    /// <summary>
+    /// 帳簿に載せ、待つ知らせの受け口を付ける。知らせは、呼んだ時の同期コンテキストへ投げるだけで、届くのを待たない (無ければ、その場で呼ぶ。設計書 5.2 の決まり)。
+    /// </summary>
+    private FileOpGate.Entry EnterGate(FileOpKind kind, IReadOnlyList<FileOpTouch> touches, Action? onWaiting, Action? onCancelled)
+    {
+        var entry = Gate.Enter(kind, touches, onCancelled);
+        if (onWaiting is not null)
+        {
+            var context = SynchronizationContext.Current;
+            entry.OnWaiting(context is null ? onWaiting : () => context.Post(_ => onWaiting(), null));
+        }
+        return entry;
+    }
+
+    /// <summary>
+    /// 帳簿で待ち、明けたら走らせるスレッドに渡し、本体が終わったら外す (設計書 5.2 の表、5.5)。数えは 1 つの操作で 1 回だけ動かす:
+    /// 門が閉じた (待っている間でも、待ちが明けて渡す前でも) = 帳簿の onCancelled が数えた。帳簿の中の想定外の失敗 = ここで数える。
+    /// 渡した = スレッドの onStarted / onSkipped が数える。
+    /// 続きは呼んだスレッド (UI) へ戻さない。その操作だけのスレッドは、本体が終わったあとの続き (スレッドプールの上) で終える。
+    /// </summary>
+    private async Task<T?> RunGatedAsync<T>(FileOpGate.Entry entry, bool ownThread, string what, string redactedTarget, OperationFlags flags,
+        Func<ShellFileOperations, T?> body, T? cancelled, T? failed, Progress? progress, int kind)
+        where T : class
+    {
+        ShellStaWorker? own = null;
+        try
+        {
+            try
+            {
+                await entry.Ready.ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // 帳簿の中の想定外の失敗 (この操作は走らせない): 始まる前に取り消したと 1 回数える。門が閉じた取り消しは、onCancelled が数えた
+                CountCancelled(kind);
+                throw;
+            }
+
+            Task<T?>? work = null;
+            bool dispatched;
+            try
+            {
+                // 帳簿の鍵の中: スレッドを作って積む所まで (待たない・UI に触らない)
+                dispatched = entry.TryDispatch(() =>
+                {
+                    own = ownThread ? new ShellStaWorker() : null;
+                    work = QueueOnWorker(own ?? _worker, what, redactedTarget, flags, body, cancelled, failed, progress, kind);
+                    return own;
+                });
+            }
+            catch
+            {
+                // 積めずに投げた (作業用スレッドが終わったあと): 積んだと数えたままにしない (最終レビュー B の FB7 と同じ)
+                Interlocked.Decrement(ref _queuedByKind[kind]);
+                throw;
+            }
+            if (!dispatched)
+            {
+                // 明けたあと、渡す前に門が閉じた: 取り消しは、Close が onCancelled で数えて在る (ここでは数えない。外部の点検 (実装) の B4)
+                throw new OperationCanceledException();
+            }
+            return await work!.ConfigureAwait(false);
+        }
+        finally
+        {
+            entry.Dispose();
+            own?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 確認用ハーネスの差し替えを通る道 (設計書 5.5): 帳簿に載せる → 待つ → 呼んだ時の同期コンテキストへ戻って差し替えを呼ぶ → 外す。
+    /// 種類ごとの数えは動かさない (差し替えは、今までも数えていない)。
+    /// </summary>
+    private Task<T> ThroughGateForHarness<T>(FileOpKind kind, IReadOnlyList<FileOpTouch> touches, Action? onWaiting, Func<Task<T>> run) =>
+        HarnessAfterGateAsync(EnterGate(kind, touches, onWaiting, onCancelled: null), run);
+
+    private static async Task<T> HarnessAfterGateAsync<T>(FileOpGate.Entry entry, Func<Task<T>> run)
+    {
+        try
+        {
+            // 確認用ハーネスだけの道: ConfigureAwait(false) を付けない (場面の差し替えは、UI の物に触ることが在る)
+            await entry.Ready;
+            // 製品の道と同じ門を通る: 待ちが明けたあとに門が閉じていたら、差し替えを呼ばない (外部の点検 (実装) の B7)
+            if (!entry.TryDispatch(() => null))
+            {
+                throw new OperationCanceledException();
+            }
+            return await run().ConfigureAwait(false);
+        }
+        finally
+        {
+            entry.Dispose();
+        }
+    }
+
+    private static IReadOnlyList<FileOpTouch> RenameTouches(string path, string newName)
+    {
+        var item = FileOpTouch.Of(path);
+        return new[] { item, new FileOpTouch(item.Parent, newName, Created: true) };
+    }
+
+    private static IReadOnlyList<FileOpTouch> CreateTouches(string parentDir, string name) => new[] { new FileOpTouch(parentDir, name, Created: true) };
+
+    private static IReadOnlyList<FileOpTouch> DeleteTouches(IReadOnlyList<string> paths) => 
+        // null の項目は「分からない」で載せる (引数の誤りは、今までどおり作業用スレッドの上の OpenAll が投げる)
+        paths.Select(p => FileOpTouch.Of(p ?? string.Empty)).ToArray();
 
     /// <summary>
     /// 戻す操作 (<see cref="ShellUndo"/>) が、自分の <c>IFileOperation</c> を、このクラスと同じ走らせ方 (持ち主の窓、<see cref="QuietForTests"/> のフラグ、
@@ -655,11 +801,11 @@ public sealed class ShellFileOps
         where T : class =>
         RunAsync("move", redactedTarget, flags, body);
 
-    private Task<T?> QueueOnWorker<T>(string what, string redactedTarget, OperationFlags flags, Func<ShellFileOperations, T?> body,
+    private Task<T?> QueueOnWorker<T>(ShellStaWorker worker, string what, string redactedTarget, OperationFlags flags, Func<ShellFileOperations, T?> body,
         T? cancelled, T? failed, Progress? progress, int kind)
         where T : class
     {
-        return _worker.RunAsync(() =>
+        return worker.RunAsync(() =>
         {
             try
             {
@@ -723,9 +869,6 @@ public sealed class ShellFileOps
     /// <summary>この種類の操作が、積まれているか走っているか (どのスレッドから読んでもよい)。</summary>
     public bool InFlight(FileOpKind kind) =>
         Volatile.Read(ref _queuedByKind[(int)kind]) + Volatile.Read(ref _runningByKind[(int)kind]) > 0;
-
-    /// <summary>作業用スレッドに、待っている・走っている仕事があるか (<see cref="ShellStaWorker.Busy"/>。次に積む仕事は、それが終わるまで待つ。最終レビュー B の FB2)。</summary>
-    public bool WorkerBusy => _worker.Busy;
 
     /// <summary>走っている操作があるか (どれもファイルを変える操作)。</summary>
     public bool AnyRunning => Enumerable.Range(0, KindCount).Any(k => Volatile.Read(ref _runningByKind[k]) > 0);

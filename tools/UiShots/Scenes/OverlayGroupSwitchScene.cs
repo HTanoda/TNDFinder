@@ -47,7 +47,7 @@ internal sealed class OverlayGroupSwitchScene : IScene
             OverlayHost.MouseButtonsPressedOverride = () => false;
             Switch(session, main.Groups[1]);
             Isolation.Check(waiting && !host.IsWaitingForRelease && !host.IsOpen && host.ChildCount == 0 && requests[0] == 0,
-                $"(1) 押したままの外側の押下で待っていたフォーカスの処理は、親タブ 2 へ切り替えて宛先が隠れたら捨てた (待ち {waiting} → {host.IsWaitingForRelease})、依頼 {requests[0]} 回");
+                $"(1) 押したままの外側の押下で待っていたフォーカスの処理は、親タブ 2 へ切り替えて窓の上の行の結び付く相手が替わったら捨てた (待ち {waiting} → {host.IsWaitingForRelease})、依頼 {requests[0]} 回");
             Switch(session, main.Groups[0]);
             OpenNewItemInGroup(session, 0, requests, pressOutsideWhilePressed: false);
             Isolation.Check(host.IsOpen && host.ChildCount == 1, "(1) 親タブ 1 のペイン 1 の「＋」を開いた");
@@ -103,7 +103,10 @@ internal sealed class OverlayGroupSwitchScene : IScene
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void OpenNewItemInGroup(Session session, int group, int[] requests, bool pressOutsideWhilePressed)
     {
-        var bar = BarOf(ViewOf(session.Window, session.Main.Groups[group].Panes[0])!);
+        // 窓の上の行 (アクティブな親タブのアクティブなペインのタブ。R09)。呼ぶのは、その親タブが今のときだけ
+        Isolation.Check(ReferenceEquals(session.Main.ActiveGroup, session.Main.Groups[group]) && session.Main.Groups[group].Panes[0].IsActive,
+            $"親タブ {group + 1} のペイン 1 が今のペイン (窓の上の行が、その「+」を出す)");
+        var bar = AddressRows.TopBar(session.Window);
         bar.NewItemFocusOverride = _ => { };
         bar.FocusListRequestOverride = () => requests[0]++;
         ((Button)bar.FindName("NewButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -131,7 +134,7 @@ internal sealed class OverlayGroupSwitchScene : IScene
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool NewItemOpenInGroup(Session session, int group) => session.Main.Groups[group].Panes[0].ActiveTab!.Breadcrumb.NewItem.IsOpen;
+    private static bool NewItemOpenInGroup(Session session, int group) => AddressRows.TopVm(session.Main.Groups[group].Panes[0].ActiveTab!).NewItem.IsOpen;
 
     /// <summary>親タブ <paramref name="group"/> のペイン 2 の「他 N ▾」の一覧を本物の重ね層に開く (絞り込みの入力へのフォーカスは差し込み口)。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

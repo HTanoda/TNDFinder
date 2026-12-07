@@ -50,6 +50,12 @@ internal sealed class GroupViewsCleanupScene : IScene
         var window = session.Window;
         var g1 = main.Groups[0];
         var g2 = main.Groups[1];
+        // ペイン 3 の主張は、ペインの行の編集が隠れると取りやめになること (R09 の既定はオフ。この場面の窓だけで設定をオンにする)
+        AddressRows.SetPaneRows(main, window, true);
+        if (!Isolation.Check(main.Settings.Features.PaneAddressRows, "準備: 設定「ペインごとのアドレス欄も出す」をオンにした"))
+        {
+            return;
+        }
 
         // 親タブ 2 の表示を先に作る (差し込み口を入れてから KeyBindingService をつなぐため)
         var ready = Switch(session, g2) & Switch(session, g1);
@@ -153,8 +159,9 @@ internal sealed class GroupViewsCleanupScene : IScene
 
         // ---- ペイン 3: アドレスの編集 ----
         var addressPane = g1.Panes[2];
-        var address = addressPane.ActiveTab!.Breadcrumb;
-        address.EditText = addressPane.ActiveTab.Model.IntendedPath ?? "";
+        // ペインの中の行の編集 (R09。隠れると取りやめになるのは、ペインの行の ViewModel)
+        var address = AddressRows.PaneVm(addressPane.ActiveTab!);
+        address.EditText = addressPane.ActiveTab!.Model.IntendedPath ?? "";
         address.IsEditing = true;
         Ui.WaitFor(200);
         Isolation.Check(address.IsEditing, "準備 (ペイン 3): アドレスの編集に入った (入力欄にフォーカスは入れない)");

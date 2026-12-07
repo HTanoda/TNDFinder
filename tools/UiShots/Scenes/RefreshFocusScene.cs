@@ -27,8 +27,9 @@ internal sealed class RefreshFocusScene : IScene
         var vm = pane.ActiveTab!.List!;
         var view = ViewOf(context, pane);
         var fileList = FileListOf(view);
-        var bar = BarOf(view);
-        var item = pane.ActiveTab!.Breadcrumb.NewItem;
+        // アクティブなタブの「+」(窓の上の行のボタン・名前の欄と、その ViewModel。R09)
+        var bar = AddressRows.TopBar(context.Window);
+        var item = AddressRows.TopVm(pane.ActiveTab!).NewItem;
         var itemFocus = new List<string>();
         var boxFocus = new List<TextBox>();
         var nameFocus = new List<TextBox>();

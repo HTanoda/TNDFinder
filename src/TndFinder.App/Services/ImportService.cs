@@ -101,7 +101,7 @@ public sealed class ImportService
         }
         try
         {
-            var attrs = File.GetAttributes(Path.Combine(dir.Trim(), "config", "window1.xml"));
+            var attrs = File.GetAttributes(Path.Combine(PathNormalizer.TrimPath(dir), "config", "window1.xml"));
             return (attrs & FileAttributes.Directory) == 0 ? TablacusFolderCheck.Found : TablacusFolderCheck.NotFound;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -118,7 +118,7 @@ public sealed class ImportService
     /// <summary>取り込みの前に見せる件数と警告 (ワーカー)。警告はログに書かない。</summary>
     public async Task<ImportPreview> PreviewAsync(string dir, DriveMap map)
     {
-        var preview = await Task.Run(() => new TablacusImporter(map, _clock).Preview(dir.Trim())).ConfigureAwait(true);
+        var preview = await Task.Run(() => new TablacusImporter(map, _clock).Preview(PathNormalizer.TrimPath(dir))).ConfigureAwait(true);
         _log.Info(Module, $"Tablacus の取り込みの下見: 親タブ {preview.GroupCount}、ペイン {preview.PaneCount}、タブ {preview.TabCount}、" +
                           $"お気に入り {preview.FavoriteCount}、閉じたタブ {preview.ClosedTabCount}、警告 {preview.Warnings.Count} 件");
         return preview;
@@ -132,7 +132,7 @@ public sealed class ImportService
     /// </summary>
     public async Task<ImportOutcome> ImportTablacusAsync(string dir, DriveMap map, UncPolicy policy)
     {
-        var path = dir.Trim();
+        var path = PathNormalizer.TrimPath(dir);
         var (workspace, memories, flags) = await Task.Run(() =>
         {
             var importer = new TablacusImporter(map, _clock);

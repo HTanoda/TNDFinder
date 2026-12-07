@@ -128,9 +128,36 @@ internal sealed class ListColumnsScene : IScene
         var nameAt = name.TranslatePoint(new Point(0, name.ActualHeight / 2), list);
         var width = FileListView.NameTextWidth(name);
         var onText = fileList.IsOnNameText(name, new Point(nameAt.X + 2, nameAt.Y));
-        var rightOfText = fileList.IsOnNameText(name, new Point(nameAt.X + width + 5, nameAt.Y));
+        // V01: 名前の列の左から 200 (列の右の端まで) か、文字の幅の広いほうまでが、名前の上
+        var nameColLeft = cellsLeft + grid.Columns.TakeWhile(c => KeyOf(c) != ListingColumns.Name).Sum(c => c.ActualWidth);
+        var nameColRight = nameColLeft + grid.Columns.Single(c => KeyOf(c) == ListingColumns.Name).ActualWidth;
+        var textLeft = Offset(name, root).X;
+        var hitRight = Math.Max(textLeft + width, Math.Min(nameColLeft + TndFinder.Core.Input.MarqueeMath.NameHitMinWidth, nameColRight));
+        var insideHit = fileList.IsOnNameText(name, new Point(nameAt.X + hitRight - textLeft - 3, nameAt.Y));
+        var rightOfHit = fileList.IsOnNameText(name, new Point(nameAt.X + hitRight - textLeft + 3, nameAt.Y));
         var onIcon = fileList.IsOnNameText(icon, icon.TranslatePoint(new Point(8, 8), list));
-        Isolation.Check(onText && !rightOfText && !onIcon,
-            $"{label}: IsOnNameText は文字の上で true ({onText})、文字の右の空き ({rightOfText}) とアイコン ({onIcon}) で false");
+        Isolation.Check(onText && insideHit && !rightOfHit && !onIcon,
+            $"{label}: IsOnNameText は文字の上で true ({onText})、名前の上の右端 ({hitRight - nameColLeft:0.##} = 列の左から) の 3 手前で true ({insideHit})・3 先で false ({rightOfHit})、アイコンで false ({onIcon})");
+
+        // 名前の列を 150 に狭め、列の右の端の 2 手前 (文字の要素の外の余白かもしれない所) を、本物の当たり判定で引いた要素から決める
+        // (ゆっくり 2 回目の名前の変更は、押した要素を渡す。外部の点検 (V01〜V03) の 2)
+        var nameCol = grid.Columns.Single(c => KeyOf(c) == ListingColumns.Name);
+        var widthWas = nameCol.Width;
+        nameCol.Width = 150;
+        Ui.WaitFor(300);
+        try
+        {
+            var before = grid.Columns.TakeWhile(c => KeyOf(c) != ListingColumns.Name).Sum(c => c.ActualWidth);
+            var edge = cells.TranslatePoint(new Point(before + nameCol.ActualWidth - 2, row.ActualHeight / 2), list);
+            var hit = list.InputHitTest(edge) as DependencyObject;
+            var shortName = FileListView.NameTextWidth(name) < 140;
+            Isolation.Check(shortName && fileList.IsOnNameText(hit, edge),
+                $"{label}: 名前の列 150 の右の端の 2 手前は、押した要素 ({hit?.GetType().Name}) から引いても名前の上 ({fileList.IsOnNameText(hit, edge)}。名前は短い {shortName})");
+        }
+        finally
+        {
+            nameCol.Width = widthWas;
+            Ui.WaitFor(300);
+        }
     }
 }

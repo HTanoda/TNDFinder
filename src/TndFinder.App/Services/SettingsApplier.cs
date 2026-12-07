@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using TndFinder.App.Controls;
 using TndFinder.App.ViewModels;
+using TndFinder.App.Views;
 using TndFinder.Core.Logging;
 using TndFinder.Core.Network;
 using TndFinder.Core.Settings;
@@ -129,6 +130,11 @@ public sealed class SettingsApplier
         if (scope.HasFlag(SettingsScope.Bars))
         {
             _window.ApplyBarSettings();
+            // ペインごとのアドレスの行 (Features.PaneAddressRows): 表示を残して隠している親タブのペインにも
+            foreach (var pane in Descendants<PaneView>(_window))
+            {
+                pane.ApplyDisplaySettings();
+            }
         }
         if (scope.HasFlag(SettingsScope.Tree))
         {

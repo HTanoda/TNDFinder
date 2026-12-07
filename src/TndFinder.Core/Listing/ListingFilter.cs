@@ -9,6 +9,9 @@ namespace TndFinder.Core.Listing;
 /// </summary>
 public static class ListingFilter
 {
+    /// <summary>絞り込みが効くか。空白だけ (全角を含む) の文字は絞り込みにならない。</summary>
+    public static bool IsEffective([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? filter) => !string.IsNullOrWhiteSpace(filter);
+
     public static IEnumerable<ListingEntry> Apply(IEnumerable<ListingEntry> items, string? filter)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -59,7 +62,7 @@ public static class ListingFilter
 
     private static string[] Split(string? filter)
     {
-        if (string.IsNullOrWhiteSpace(filter))
+        if (!IsEffective(filter))
         {
             return Array.Empty<string>();
         }

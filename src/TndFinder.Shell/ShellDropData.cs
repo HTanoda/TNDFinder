@@ -44,6 +44,50 @@ internal static class ShellDropData
         return Has(data, CfShellIdList) ? ReadShellIdList(data) : Array.Empty<string>();
     }
 
+    private static readonly short CfDragWindow = unchecked((short)RegisterClipboardFormat("DragWindow"));
+
+    /// <summary>
+    /// ドラッグの絵の窓 (形式 <c>DragWindow</c>: HWND を DWORD で持つ。0.8.1 の試用の V03)。無い・読めなければ <see cref="IntPtr.Zero"/>。
+    /// ドロップ先の知らせの文が変わったら、この窓へ DDWM_UPDATEWINDOW を送るまで、絵は描き直されない (Microsoft の文書「Shell Clipboard Formats」の DragWindow)。
+    /// </summary>
+    internal static IntPtr ReadDragWindow(ComIDataObject data)
+    {
+        var fe = Format(CfDragWindow);
+        STGMEDIUM medium;
+        try
+        {
+            data.GetData(ref fe, out medium);
+        }
+        catch (COMException)
+        {
+            return IntPtr.Zero;
+        }
+        try
+        {
+            if (medium.tymed != TYMED.TYMED_HGLOBAL || medium.unionmember == IntPtr.Zero || (long)GlobalSize(medium.unionmember) < 4)
+            {
+                return IntPtr.Zero;
+            }
+            var p = GlobalLock(medium.unionmember);
+            if (p == IntPtr.Zero)
+            {
+                return IntPtr.Zero;
+            }
+            try
+            {
+                return (nint)(uint)Marshal.ReadInt32(p);
+            }
+            finally
+            {
+                GlobalUnlock(medium.unionmember);
+            }
+        }
+        finally
+        {
+            ReleaseStgMedium(ref medium);
+        }
+    }
+
     internal static IReadOnlyList<string> ReadHDrop(ComIDataObject data) =>
         WithHGlobal(data, CF_HDROP, hglobal =>
         {

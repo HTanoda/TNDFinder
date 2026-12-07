@@ -44,13 +44,20 @@ internal sealed class ListRenameWarningScene : IScene
         var stub = HarnessDialogs.Instance;
         using var worker = new ShellStaWorker();
         var renames = new List<(string Path, string Name)>();
+        // Tab の確かめ (CheckTab) の間だけ、今回の確認用のフォルダー (%TEMP% の下) の中のファイルを本当に改名する (一覧の行が作り直される道を通すため)
+        var renameForReal = new System.Runtime.CompilerServices.StrongBox<bool>(false);
         var ops = new ShellFileOps(IntPtr.Zero, context.Log, worker)
         {
             RenameOverrideForHarness = (path, newName) =>
             {
-                // 控えるだけ (主張は外で)。ファイルには触れない
+                // 控える (主張は外で)。ファイルに触れるのは renameForReal の間だけ
                 renames.Add((path, newName));
-                return Path.Combine(Path.GetDirectoryName(path)!, newName);
+                var to = Path.Combine(Path.GetDirectoryName(path)!, newName);
+                if (renameForReal.Value)
+                {
+                    File.Move(path, to);
+                }
+                return to;
             },
         };
         services!.UseFileOpsForHarness(ops);
@@ -67,6 +74,8 @@ internal sealed class ListRenameWarningScene : IScene
             if (installed)
             {
                 var probe = ops.RenameReportingAsync(probePath, "確認用_控え.txt");
+                // R08 から、差し替えは帳簿の待ちのあと (UI スレッドへ戻ってから) 呼ばれる: ディスパッチャーを汲んで、終わりを待つ (上限つき)
+                Ui.WaitUntil(() => probe.IsCompleted, 5_000);
                 installed = probe.IsCompletedSuccessfully && renames.Count == 1 && renames[0].Name == "確認用_控え.txt";
             }
             if (!Isolation.Check(installed,
@@ -235,6 +244,9 @@ internal sealed class ListRenameWarningScene : IScene
                     && string.Equals(renames[0].Path, item.ParsingName, StringComparison.OrdinalIgnoreCase),
                 $"末尾の「.」と空白: 差し替えが {renames.Count} 回呼ばれ、渡った名前「{(renames.Count > 0 ? renames[0].Name : "")}」(期待「{trimmed}」)");
 
+            // ---- 12. Tab (V02): 確定して、表示の順で次の項目の名前の変更へ。使えない名前は欄を開いたまま。最後の項目は確定だけ ----
+            CheckTab(context, fileList, vm, list, item, focused, renames, renameForReal, fixtureRoot);
+
             // ---- 10. 下に入らないとき ----
             CheckPlacementNumbers();
             CheckBottomRow(context, fileList, vm, list, scroller, focused);
@@ -276,6 +288,134 @@ internal sealed class ListRenameWarningScene : IScene
             $"名前の警告 (編集に入る、{label}): 欄が出て、フォーカスの差し替え口が欄を受けた (編集中 {item.IsEditing}、欄 {box.Visibility}、呼ばれた回数 {focused.Count - before})");
         Isolation.CheckOffScreen(context.Window, $"名前の警告: 編集に入った後 ({label})");
         return box;
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>キーの出来事 (PreviewKeyDown) を欄に上げる (合成入力ではない。修飾キーは本物のキーボードの状態のまま = 押していない)。</summary>
+    private static KeyEventArgs Press(SceneContext context, TextBox box, Key key)
+    {
+        var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(context.Window)!, Environment.TickCount, key)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        box.RaiseEvent(e);
+        return e;
+    }
+
+    /// <summary>
+    /// V02: 名前の変更の欄の Tab。(a) 使える名前で Tab → 差し替えに名前が渡り、表示の順で次の項目が名前の変更に入り、選ばれる。
+    /// 確定した名前の変更が終わって一覧を読み直したあとも、次の項目の編集と選択はそのまま (改名した項目を選び直さない)。
+    /// (b) 使えない名前で Tab → 確定せず、欄を開いたまま。(c) 前へ (Shift+Tab の中身。修飾キーは本物のキーボードを使わないので、ViewModel を直に呼ぶ)。
+    /// (d) 最後の項目で Tab → 確定だけで、次は無い。
+    /// </summary>
+    private static void CheckTab(SceneContext context, FileListView fileList, FileListViewModel vm, ListView list, FileItemViewModel item, List<TextBox> focused, List<(string Path, string Name)> renames,
+        System.Runtime.CompilerServices.StrongBox<bool> renameForReal, string fixtureRoot)
+    {
+        var rows = vm.Rows.OfType<FileItemViewModel>().ToList();
+        var at = rows.IndexOf(item);
+        if (!Isolation.Check(at >= 0 && at + 1 < rows.Count, $"Tab (準備): 「{item.Name}」の次の行が在る (位置 {at}、行 {rows.Count})"))
+        {
+            return;
+        }
+        var next = rows[at + 1];
+        var nextName = next.Name;
+        renames.Clear();
+
+        // (b) 使えない名前
+        var box = Begin(context, vm, list, item, focused, "Tab 1");
+        box.Text = "見積書_控え:3.xlsx";
+        Ui.Pump();
+        var bad = Press(context, box, Key.Tab);
+        Ui.WaitFor(200);
+        Isolation.Check(bad.Handled && item.IsEditing && !next.IsEditing && renames.Count == 0,
+            $"Tab (使えない名前): 処理済み {bad.Handled}、編集中のまま {item.IsEditing}、次は編集に入らない ({!next.IsEditing})、差し替え {renames.Count} 回");
+
+        // (a) 使える名前。今回の確認用のフォルダーの中で本当に改名する: 読み直しで、改名した項目の行が新しく作られ、一覧の行が作り直される
+        // (本物と同じ道)。直す前は、確定のあとの「改名した項目を選ぶ」が当たり、選択とフォーカスがその行へ移って、次の行の編集が終わった
+        const string tabName = "見積書_tab.xlsx";
+        var original = item.ParsingName;
+        var renamedPath = Path.Combine(Path.GetDirectoryName(original)!, tabName);
+        if (!Isolation.Check(Path.GetFullPath(original).StartsWith(fixtureRoot, StringComparison.OrdinalIgnoreCase) && !File.Exists(renamedPath),
+                $"Tab (準備): 改名する「{item.Name}」は今回の確認用のフォルダーの中、改名後の名前は空いている"))
+        {
+            vm.CancelRename(item);
+            return;
+        }
+        box.Text = tabName;
+        Ui.Pump();
+        renameForReal.Value = true;
+        var before = focused.Count;
+        var applied = 0;
+        void OnApplied(object? s, ItemsAppliedEventArgs e) => applied++;
+        vm.ItemsApplied += OnApplied;
+        KeyEventArgs tab;
+        try
+        {
+            tab = Press(context, box, Key.Tab);
+            Ui.WaitUntil(() => renames.Count == 1, 5_000);
+            // 確定のあとの読み直しが反映されるまで待つ (時間で待たない。改名した名前の行が出て、Tab のあとに反映が 1 回以上)。反映のあとに、選択と編集を見る
+            Isolation.Check(Ui.WaitUntil(() => applied > 0 && vm.Items.Any(i => i.Name == tabName), 10_000),
+                $"Tab のあと、確定のあとの読み直しが反映された (反映 {applied} 回、改名した名前の行 {vm.Items.Any(i => i.Name == tabName)})");
+            Ui.WaitFor(300);
+        }
+        finally
+        {
+            vm.ItemsApplied -= OnApplied;
+            renameForReal.Value = false;
+        }
+        var editing = vm.Items.Where(i => i.IsEditing).ToList();
+        var selected = list.SelectedItem as FileItemViewModel;
+        Isolation.Check(tab.Handled && File.Exists(renamedPath) && vm.Items.Any(i => i.Name == tabName) && renames.Count == 1 && renames[0].Name == tabName
+                && editing.Count == 1 && editing[0].Name == nextName && selected?.Name == nextName && list.SelectedItems.Count == 1
+                && focused.Count > before && focused[^1].DataContext is FileItemViewModel { Name: var focusedName } && focusedName == nextName,
+            $"Tab (使える名前、本当に改名): 処理済み {tab.Handled}、改名した物が一覧に在る ({vm.Items.Any(i => i.Name == tabName)})、差し替え {renames.Count} 回、" +
+            $"編集中の行 [{string.Join(", ", editing.Select(i => i.Name))}] (期待「{nextName}」。行の作り直しのあとも同じ物か {editing.Count == 1 && ReferenceEquals(editing[0], next)})、" +
+            $"選択「{selected?.Name}」({list.SelectedItems.Count} 個)、欄へのフォーカスの頼み {focused.Count - before} 回 (最後は「{(focused.Count > 0 && focused[^1].DataContext is FileItemViewModel f ? f.Name : "")}」の欄)");
+        Isolation.CheckOffScreen(context.Window, "Tab のあと");
+
+        // 元の名前へ戻す (あとの確かめが元の名前を使う)
+        foreach (var e in vm.Items.Where(i => i.IsEditing).ToList())
+        {
+            vm.CancelRename(e);
+        }
+        File.Move(renamedPath, original);
+        Isolation.Check(Ui.WaitUntil(() => vm.Items.Any(i => SamePath(i.ParsingName, original)), 10_000), "Tab のあと、元の名前に戻した物が一覧に出た");
+
+        // (c) 前へ
+        var prev = vm.Items.First(i => SamePath(i.ParsingName, original));
+        var nextNow = vm.Items.First(i => i.Name == nextName);
+        vm.BeginRename(nextNow);
+        Ui.WaitFor(300);
+        var back = vm.CommitRenameAndMove(nextNow, backward: true);
+        Ui.WaitFor(400);
+        Isolation.Check(ReferenceEquals(back, prev) && prev.IsEditing && !nextNow.IsEditing,
+            $"前へ (Shift+Tab の中身): 前の行「{prev.Name}」が編集中 ({prev.IsEditing})、「{nextNow.Name}」の編集は終わり ({!nextNow.IsEditing})");
+        vm.CancelRename(prev);
+
+        // (d) 最後の項目 (Enter と同じく、行へフォーカスを戻す頼みが出る。差し込み口で控える)。名前を変えて、確定が走ることも見る
+        var last = vm.Rows.OfType<FileItemViewModel>().Last();
+        var lastBox = Begin(context, vm, list, last, focused, "Tab 最後");
+        renames.Clear();
+        lastBox.Text = "最後_tab" + Path.GetExtension(last.Name);
+        Ui.Pump();
+        var asked = new List<string>();
+        var focusWas = fileList.FocusRequestOverride;
+        fileList.FocusRequestOverride = (kind, _) => asked.Add(kind);
+        try
+        {
+            var end = Press(context, lastBox, Key.Tab);
+            Ui.WaitUntil(() => renames.Count == 1, 5_000);
+            Ui.WaitFor(400);
+            Isolation.Check(end.Handled && !last.IsEditing && !vm.Items.Any(i => i.IsEditing) && renames.Count == 1 && renames[0].Name.StartsWith("最後_tab", StringComparison.Ordinal)
+                    && asked.Count >= 1,
+                $"Tab (最後の行): 処理済み {end.Handled}、編集は終わり ({!last.IsEditing})、ほかの行も編集に入らない、確定が走った (差し替え {renames.Count} 回)、" +
+                $"行へフォーカスを戻す頼み {asked.Count} 回 ({string.Join(", ", asked)})");
+        }
+        finally
+        {
+            fileList.FocusRequestOverride = focusWas;
+        }
     }
 
     /// <summary>打った文字の出来事 (PreviewTextInput) を欄に上げる (合成入力ではない)。</summary>

@@ -339,6 +339,7 @@ public partial class App : Application
             }
         };
         keys.Attach(window, main);
+        keys.TopAddressRow = window.TopAddressRow;
         MainWindow = window;
         window.Show();
         _mainWindowShown = true;
@@ -482,6 +483,9 @@ public partial class App : Application
         // 走っている物は止めない。名前の変更の待ちのあとに行う (閉じたときに確定した名前の変更は、取り消さずに待つ)
         worker?.CancelQueued();
         transfer?.CancelQueued();
+        // 帳簿の門を閉じる (R08。設計書 2026-12-03 の 5.7): 帳簿で待っていた操作は取り消し (種類ごとの数えに 1 回)、操作ごとのスレッドの列も取り消す。
+        // ここで閉じる (ClosingStep.MarkClosing では閉じない: 閉じたときに確定した名前の変更を通すため)
+        services.FileOpGate.Close();
         // 作業用スレッドの操作、転送用のスレッドの戻す操作と自前の貼り付け (設計書 8.3)、verb のスレッドの貼り付け (Task 5 修正 T3) を、同じ上限の中で待つ
         var budget = FileOpsExit.JoinWait(Elapsed(),
             (ops?.AnyRunning ?? false) || (undo?.Running ?? false) || (pasteMoves?.Running ?? false) || menus.PastesInFlight);
@@ -490,10 +494,17 @@ public partial class App : Application
         {
             Thread.Sleep(50);
         }
-        TimeSpan Rest() => budget - watch.Elapsed > TimeSpan.Zero ? budget - watch.Elapsed : TimeSpan.Zero;
+        // 経過は 1 回だけ読む: 2 回読むと、間に 0 をまたいで、負の値を Thread.Join に渡しうる (投げる。外部の点検 (実装) の B9)
+        TimeSpan Rest()
+        {
+            var rest = budget - watch.Elapsed;
+            return rest > TimeSpan.Zero ? rest : TimeSpan.Zero;
+        }
         // 走っている物を、残りの上限まで待つ (取り消しは済んでいる。cancelQueued は、そのあとに積まれた物のための念押し)
         var finished = worker?.Shutdown(Rest(), cancelQueued: true) ?? true;
         finished &= transfer?.Shutdown(Rest(), cancelQueued: true) ?? true;
+        // 走っている名前の変更・新規作成の、操作ごとのスレッド (全部で 1 つの締め切り。走っているかは ops.AnyRunning が数えている)
+        finished &= services.FileOpGate.JoinWorkers(Rest());
         // verb のスレッドを止める (積まれたままの貼り付けは取り消し。クリップボードの書き出しと OleUninitialize、最大 1 秒)
         menus.Dispose();
         SpinWait.SpinUntil(() => menus.PastesQueued == 0, FileOpsExit.PasteCountSettle);
@@ -1235,7 +1246,15 @@ public partial class App : Application
             r.Register(CommandIds.Pane(number), c => c.Main.ActivatePaneNumber(number));
         }
         r.Register(CommandIds.PaneCycle, c => c.Main.CyclePane());
+        RegisterPaneSwapCommands(r);
         RegisterTabCommands(r);
+    }
+
+    /// <summary>pane.swapNext / pane.swapPrev (Ctrl+F6 / Ctrl+Shift+F6): アクティブなペインを次・前の位置と入れ替える。確認用ハーネスも同じ入口で登録する。</summary>
+    public static void RegisterPaneSwapCommands(CommandRegistry r)
+    {
+        r.Register(CommandIds.PaneSwapNext, c => c.Main.SwapActivePane(+1), c => c.Main.CanSwapPanes);
+        r.Register(CommandIds.PaneSwapPrev, c => c.Main.SwapActivePane(-1), c => c.Main.CanSwapPanes);
     }
 
     /// <summary>

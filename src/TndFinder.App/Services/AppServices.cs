@@ -132,6 +132,14 @@ public sealed class AppServices : IDisposable
     /// </summary>
     internal void UseFileOpsForHarness(ShellFileOps? ops) => FileOps = ops;
 
+    private readonly FileOpGate _fileOpGate = new();
+
+    /// <summary>
+    /// 終わっていないファイル操作の帳簿 (R08。設計書 2026-12-03 の 5.2。アプリに 1 つ。窓につなぐ前から在る)。今の <see cref="FileOps"/> の帳簿
+    /// (製品では、いつも同じ物。確認用ハーネスが <see cref="UseFileOpsForHarness"/> で差し替えた間は、その場面の帳簿)。
+    /// </summary>
+    public FileOpGate FileOpGate => FileOps?.Gate ?? _fileOpGate;
+
     public ShellStaWorker? FileOpsWorker { get; private set; }
 
     /// <summary>
@@ -173,7 +181,7 @@ public sealed class AppServices : IDisposable
     {
         OwnerHwnd = hwnd;
         FileOpsWorker ??= new ShellStaWorker();
-        FileOps = new ShellFileOps(hwnd, _log, FileOpsWorker);
+        FileOps = new ShellFileOps(hwnd, _log, FileOpsWorker, _fileOpGate);
         TransferWorker ??= new ShellStaWorker();
         Undo = new ShellUndo(hwnd, _log, TransferWorker);
         Transfer = new ShellTransfer(hwnd, _log, TransferWorker);

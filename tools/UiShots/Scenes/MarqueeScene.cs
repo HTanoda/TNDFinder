@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TndFinder.App.Controls;
 using TndFinder.App.ViewModels;
+using TndFinder.Core.Input;
 using TndFinder.Core.Listing;
 using TndFinder.Core.Model;
 using static UiShots.Scenes.ListChecks;
@@ -68,6 +69,7 @@ internal sealed class MarqueeScene : IScene
             // ---- 始まる場所 (確認用のフォルダーの根: 13 個。最後の行より下に空きがある) ----
             CheckStartPlaces(fileList, list, vm);
             CheckIconMode(fileList, list, vm);
+            CheckListModeKeepsTextWidth(fileList, list, vm);
 
             // ---- 行 40 個のフォルダーへ ----
             service.Navigate(pane.ActiveTab!.Model, folder);
@@ -204,6 +206,9 @@ internal sealed class MarqueeScene : IScene
             Isolation.Check(list.SelectedItems.Count == 1 && ReferenceEquals(list.SelectedItems[0], first) && vm.SelectedItems.Count == 1,
                 $"差し替えのあと、選択は始めたときの 1 行目 ({string.Join(" ", list.SelectedItems.Cast<FileItemViewModel>().Select(i => i.Name))})");
             // 例外は Program のディスパッチャーの UnhandledException が数える (あれば終了コード 1)
+
+            // ---- 何も無い所のダブルクリック (設定 list.doubleClickBlankGoesUp)。場所が変わるので最後に行う (元の場所へは finally が戻す) ----
+            CheckBlankDoubleClick(fileList, list, vm);
         }
         finally
         {
@@ -386,6 +391,62 @@ internal sealed class MarqueeScene : IScene
     }
 
     /// <summary>
+    /// 何も無い所 (3 行目の最後の列より右) のダブルクリック (ハンドラーの中身 PressLeft / DoubleClickLeft を呼ぶ。開く口は差し替えて控えるだけ)。
+    /// 設定がオフ: 今までどおり行の項目を開き、場所は変わらない。オン: 名前の文字の上は項目を開く。何も無い所は何も開かずに上のフォルダーへ移る。
+    /// </summary>
+    private static void CheckBlankDoubleClick(FileListView fileList, ListView list, FileListViewModel vm)
+    {
+        DependencyObject? Hit(Point p) => list.InputHitTest(p) as DependencyObject;
+        var settings = vm.Main.Settings.List;
+        var savedSetting = settings.DoubleClickBlankGoesUp;
+        var savedLaunch = vm.LaunchOverride;
+        var launched = new List<string>();
+        vm.LaunchOverride = launched.Add;
+        try
+        {
+            Select(list);
+            var gap = GapPoint(fileList, list, 2).InList;
+            var name = NamePoint(fileList, list, 2).InList;
+            var here = vm.FolderParsingName;
+            var parent = Path.GetDirectoryName(here);
+            var third = vm.Items[2].ParsingName;
+            bool DoubleClick(Point p)
+            {
+                fileList.PressLeft(Hit(p), p, 2, ModifierKeys.None);
+                var handled = fileList.DoubleClickLeft(Hit(p));
+                fileList.ReleaseLeft(p);
+                return handled;
+            }
+
+            settings.DoubleClickBlankGoesUp = false;
+            var off = DoubleClick(gap);
+            Ui.WaitUntil(() => launched.Count == 1, 5_000);
+            Ui.WaitFor(200);
+            Isolation.Check(off && launched.Count == 1 && launched[0] == third && vm.FolderParsingName == here,
+                $"設定オフ: 最後の列より右のダブルクリックは今までどおり、その行 (3 行目) の項目を開く (処理済み {off}、開いた {launched.Count} 個、3 行目 {launched.FirstOrDefault() == third}、場所は変わらない {vm.FolderParsingName == here})");
+
+            settings.DoubleClickBlankGoesUp = true;
+            launched.Clear();
+            var onName = DoubleClick(name);
+            Ui.WaitUntil(() => launched.Count == 1, 5_000);
+            Ui.WaitFor(200);
+            Isolation.Check(onName && launched.Count == 1 && launched[0] == third && vm.FolderParsingName == here,
+                $"設定オン: 名前の文字の上のダブルクリックは、その行 (3 行目) の項目を開く (処理済み {onName}、開いた {launched.Count} 個、3 行目 {launched.FirstOrDefault() == third}、場所は変わらない {vm.FolderParsingName == here})");
+
+            launched.Clear();
+            var onGap = DoubleClick(gap);
+            var moved = Ui.WaitUntil(() => string.Equals(vm.FolderParsingName, parent, StringComparison.OrdinalIgnoreCase), 10_000);
+            Isolation.Check(onGap && moved && launched.Count == 0,
+                $"設定オン: 最後の列より右のダブルクリックは上のフォルダーへ移り、何も開かない (処理済み {onGap}、移った {moved}、開いた {launched.Count} 個)");
+        }
+        finally
+        {
+            settings.DoubleClickBlankGoesUp = savedSetting;
+            vm.LaunchOverride = savedLaunch;
+        }
+    }
+
+    /// <summary>
     /// 矩形選択の間のキー (fix round 1)。行の器に、自分で作った KeyEventArgs で PreviewKeyDown を流す (合成入力・フォーカスなし)。処理済みになったときだけ、
     /// 本物の入力と同じく同じ引数で KeyDown を流す (一覧の既定の処理は処理済みのキーを扱わない。処理済みにならなければ流さない: 一覧がフォーカスを動かさないように)。
     /// </summary>
@@ -455,7 +516,10 @@ internal sealed class MarqueeScene : IScene
         var nameLeft = ColumnLeft(ListingColumns.Name);
         var nameWidth = ColumnWidth(ListingColumns.Name);
         var textRight = text.TranslatePoint(new Point(textWidth, 0), cells).X;
-        var nameGap = InCells((textRight + nameLeft + nameWidth) / 2);
+        // V01: 名前の列の左から NameHitMinWidth (200) までは、名前が短くても名前の上。何も無い所はその右 (と、長い名前の文字より右)
+        var hitRight = Math.Max(textRight, nameLeft + MarqueeMath.NameHitMinWidth);
+        var nameGap = InCells((hitRight + nameLeft + nameWidth) / 2);
+        var shortGap = InCells(textRight + 8);
         var modified = InCells(ColumnLeft(ListingColumns.Modified) + ColumnWidth(ListingColumns.Modified) - 3);
         var total = grid.Columns.Sum(c => c.ActualWidth);
         var right = InCells(total + 20);
@@ -463,8 +527,11 @@ internal sealed class MarqueeScene : IScene
         var below = last.TranslatePoint(new Point(120, last.ActualHeight + 20), list);
         var header = Descendants<GridViewColumnHeader>(list).First(h => h.Tag is string k && k == ListingColumns.Name);
         var onHeader = header.TranslatePoint(new Point(20, header.ActualHeight / 2), list);
-        Isolation.Check(textRight + 8 < nameLeft + nameWidth, $"名前の右に空きがある (文字の右端 {textRight:0.##}、列の右端 {nameLeft + nameWidth:0.##})");
-        Isolation.Check(StartsAt(nameGap), "名前の列の、名前の文字より右の空き → 矩形選択");
+        Isolation.Check(textRight + 8 < nameLeft + MarqueeMath.NameHitMinWidth - 8 && hitRight + 8 < nameLeft + nameWidth,
+            $"確認の前提: 名前が短く (文字の右端 {textRight:0.##} が、列の左 {nameLeft:0.##} + 200 より左)、200 より右に空きがある (列の右端 {nameLeft + nameWidth:0.##})");
+        Isolation.Check(StartsAt(nameGap), "名前の列の、列の左から 200 より右の空き → 矩形選択");
+        Isolation.Check(!StartsAt(shortGap) && ReferenceEquals(fileList.RightClickItemAt(list.InputHitTest(shortGap) as DependencyObject, shortGap), item),
+            "V01: 短い名前の文字の右でも、列の左から 200 までは名前の上 → ドラッグ & ドロップ、右クリックはその行の項目");
         Isolation.Check(StartsAt(right), "最後の列より右 → 矩形選択");
         Isolation.Check(StartsAt(below), "最後の行より下 → 矩形選択");
         Isolation.Check(!StartsAt(onText), "名前の文字の上 → ドラッグ & ドロップ");
@@ -474,7 +541,7 @@ internal sealed class MarqueeScene : IScene
 
         // 右クリックの項目 (K12): 矩形選択が始まる場所は「何もない所」(項目なし = フォルダーのメニュー)、それ以外の行の上はその行の項目
         FileItemViewModel? RightAt(Point p) => fileList.RightClickItemAt(list.InputHitTest(p) as DependencyObject, p);
-        Isolation.Check(RightAt(nameGap) is null, $"右クリック: 名前の列の、名前の文字より右の空き → 項目なし ({RightAt(nameGap)?.Name ?? "なし"})");
+        Isolation.Check(RightAt(nameGap) is null, $"右クリック: 名前の列の、列の左から 200 より右の空き → 項目なし ({RightAt(nameGap)?.Name ?? "なし"})");
         Isolation.Check(RightAt(right) is null, $"右クリック: 最後の列より右 → 項目なし ({RightAt(right)?.Name ?? "なし"})");
         Isolation.Check(RightAt(below) is null, "右クリック: 最後の行より下 → 項目なし");
         Isolation.Check(ReferenceEquals(RightAt(onText), item), "右クリック: 名前の文字の上 → その行の項目");
@@ -498,6 +565,32 @@ internal sealed class MarqueeScene : IScene
             var fileCells = (FrameworkElement)fileRow.Template.FindName("Cells", fileRow);
             var fileSize = fileCells.TranslatePoint(new Point(sizeLeft + sizeWidth / 2, fileRow.ActualHeight / 2), list);
             Isolation.Check(ReferenceEquals(RightAt(fileSize), fileItem), $"右クリック: ファイルの行のサイズのセル (文字がある) → その行の項目 ({RightAt(fileSize)?.Name ?? "なし"})");
+        }
+    }
+
+    /// <summary>
+    /// 「一覧」表示 (V01 は「詳細」だけ。外部の点検 (V01〜V03) の 3): 短い名前の文字のすぐ右の、行の上の空きは、今までどおり矩形選択の場所。
+    /// 「一覧」も詳細と同じ GridView を使うので、表示形式で分けていないと、ここが名前の上になる。最後に詳細表示へ戻す。
+    /// </summary>
+    private static void CheckListModeKeepsTextWidth(FileListView fileList, ListView list, FileListViewModel vm)
+    {
+        vm.SetMode(ViewMode.List);
+        Ui.WaitFor(300);
+        try
+        {
+            var item = Item(vm, "01_総務");
+            var row = Row(list, item);
+            var text = CellPart<TextBlock>(row, "NameText");
+            var p = text.TranslatePoint(new Point(FileListView.NameTextWidth(text) + 8, text.ActualHeight / 2), list);
+            var hit = list.InputHitTest(p) as DependencyObject;
+            var onRow = ReferenceEquals(ItemsControl.ContainerFromElement(list, hit), row);
+            Isolation.Check(onRow && fileList.StartsMarqueeAt(hit, p) && !fileList.IsOnNameText(hit, p),
+                $"一覧表示: 短い名前の文字の 8 右 (行の上 {onRow}) は、今までどおり矩形選択の場所 ({fileList.StartsMarqueeAt(hit, p)})、名前の上でない ({!fileList.IsOnNameText(hit, p)})");
+        }
+        finally
+        {
+            vm.SetMode(ViewMode.Details);
+            Ui.WaitFor(300);
         }
     }
 

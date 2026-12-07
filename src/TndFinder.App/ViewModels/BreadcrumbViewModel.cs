@@ -99,10 +99,12 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
     [ObservableProperty]
     private bool _isNotFound;
 
-    public BreadcrumbViewModel(TabViewModel tab, MainViewModel? main)
+    /// <param name="paneRow">ペインの中の行のための 2 つ目の ViewModel (<see cref="TabViewModel.PaneBreadcrumb"/>。R09)。窓の上の行の物は false。</param>
+    public BreadcrumbViewModel(TabViewModel tab, MainViewModel? main, bool paneRow = false)
     {
         _tab = tab;
         _main = main;
+        IsPaneRow = paneRow;
         NewItem = new NewItemViewModel(this);
         NewItem.PropertyChanged += (_, e) =>
         {
@@ -117,6 +119,9 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
     }
 
     public TabViewModel Tab => _tab;
+
+    /// <summary>ペインの中の行の ViewModel か (窓の上の行の物は false。R09 設計書 7.1 の案 B)。</summary>
+    public bool IsPaneRow { get; }
 
     /// <summary>「+」の Popup (新しいフォルダー / ファイル)。</summary>
     public NewItemViewModel NewItem { get; }
@@ -186,7 +191,7 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
     /// </summary>
     public static IReadOnlyList<Crumb> BuildCrumbs(string path, Func<string, string> specialLabel)
     {
-        var trimmed = (path ?? "").Trim();
+        var trimmed = PathNormalizer.TrimPath(path);
         if (trimmed.Length == 0)
         {
             return Array.Empty<Crumb>();
@@ -264,17 +269,24 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
 
     // ---- 移動 ----
 
-    // 編集中にボタンで移ったら、入力中の文字は捨てる (移動先と食い違うアドレスを残さない)
+    // 編集中にボタンで移ったら、入力中の文字は捨てる (移動先と食い違うアドレスを残さない)。同じタブのもう片方の行の分も (R09 Task 7b)
+
+    /// <summary>
+    /// 移動の操作の前に、同じタブのもう片方の行 (作られていれば) の打ちかけの編集を取りやめる。編集だけ (「＋」・メニュー・兄弟フォルダーの読み・フォーカスには触らない)。
+    /// </summary>
+    private void CancelOtherRowEdit() => _tab.OtherBreadcrumb(this)?.CancelEdit();
 
     public void GoBack()
     {
         CancelEdit();
+        CancelOtherRowEdit();
         Guard(() => _tab.Service.GoBack(_tab.Model));
     }
 
     public void GoForward()
     {
         CancelEdit();
+        CancelOtherRowEdit();
         Guard(() => _tab.Service.GoForward(_tab.Model));
     }
 
@@ -283,11 +295,16 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
     {
         if (!crumb.IsLast)
         {
+            CancelOtherRowEdit();
             Guard(() => _tab.Service.Navigate(_tab.Model, crumb.Path));
         }
     }
 
-    public void GoToHistory(int index) => Guard(() => _tab.Service.GoToHistory(_tab.Model, index));
+    public void GoToHistory(int index)
+    {
+        CancelOtherRowEdit();
+        Guard(() => _tab.Service.GoToHistory(_tab.Model, index));
+    }
 
     // ---- 兄弟フォルダーのメニュー (段の右の「›」。設計書 2026-11-28 の 5.5・5.6) ----
 
@@ -527,6 +544,7 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
         {
             return;
         }
+        CancelOtherRowEdit();
         Guard(() => _tab.Service.Navigate(_tab.Model, path));
     }
 
@@ -646,7 +664,8 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
         {
             SetTextQuietly(Suggestions[SelectedSuggestionIndex]);
         }
-        var text = (EditText ?? "").Trim();
+        // 末尾が全角スペースのフォルダーに居るとき、入力欄のパスをそのまま確定しても同じ場所へ行けるように、全角スペースは削らない
+        var text = PathNormalizer.TrimPath(EditText);
         if (PathNormalizer.Classify(text) == PathKind.Invalid)
         {
             HasError = true;
@@ -654,6 +673,7 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
             return false;
         }
         CancelEdit();
+        CancelOtherRowEdit();
         Guard(() => _tab.Service.Navigate(_tab.Model, text));
         return true;
     }
@@ -788,7 +808,7 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
 
     private void ShowSuggestions(IReadOnlyList<string> folders, IReadOnlyList<string> history)
     {
-        var typed = (EditText ?? "").Trim();
+        var typed = PathNormalizer.TrimPath(EditText);
         var merged = new List<string>(folders.Count + history.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in folders.Concat(history))
@@ -810,7 +830,7 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
     /// </summary>
     private IReadOnlyList<string> HistorySuggestions(string typed)
     {
-        var t = typed.Trim();
+        var t = PathNormalizer.TrimPath(typed);
         var candidates = new List<string>();
         var hist = _tab.Model.History;
         for (var i = hist.Count - 1; i >= 0; i--)
@@ -947,7 +967,15 @@ public sealed partial class BreadcrumbViewModel : ObservableObject
         RefreshCanCreate();
     }
 
-    private void OnListHistoryMenuRequested(object? sender, EventArgs e) => HistoryMenuRequested?.Invoke(this, EventArgs.Empty);
+    private void OnListHistoryMenuRequested(object? sender, EventArgs e)
+    {
+        // 一覧からの頼みで開く履歴のメニューは、上の行の 1 つだけ (R09 設計書 5.3・7.1)
+        if (IsPaneRow)
+        {
+            return;
+        }
+        HistoryMenuRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnListPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

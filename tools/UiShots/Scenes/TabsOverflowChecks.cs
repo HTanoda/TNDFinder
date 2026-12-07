@@ -31,6 +31,7 @@ internal sealed class TabsOverflowSetup : IDisposable
     private readonly TabModel _first;
     private readonly int _maxRowsBefore;
     private readonly bool _treeBefore;
+    private readonly PaneViewModel? _activePaneBefore;
 
     /// <param name="paneIndex">タブを足すペイン (今の親タブの並びの位置。既定は左上)。</param>
     public TabsOverflowSetup(SceneContext context, int paneIndex = 0)
@@ -41,6 +42,7 @@ internal sealed class TabsOverflowSetup : IDisposable
         _first = Pane.Model.Tabs[0];
         _maxRowsBefore = main.Settings.Tabs.MaxRows;
         _treeBefore = main.Settings.Tree.Visible;
+        _activePaneBefore = main.ActivePane;
         main.Settings.Tree.Visible = false;
         context.Window.ApplyTreeSettings();
 
@@ -84,7 +86,12 @@ internal sealed class TabsOverflowSetup : IDisposable
         Ui.WaitFor(300);
     }
 
-    /// <summary>表示しているタブの見た目の枠 (TabRoot、タブの列の基準) と本当の位置 (表示の順)。</summary>
+    /// <summary>
+    /// タブの列のスクロールする所 (Scroller)。位置の決まりはこの中の物で、ペインのつかむ印の列 (R06) はその外なので、測りの原点はここにする。
+    /// </summary>
+    public ScrollViewer Area => Scroller(Strip);
+
+    /// <summary>表示しているタブの見た目の枠 (TabRoot、タブの列のスクロールする所の基準) と本当の位置 (表示の順)。</summary>
     public List<(Border Root, Rect Rect, int Real)> Shown()
     {
         var list = new List<(Border, Rect, int)>();
@@ -92,7 +99,7 @@ internal sealed class TabsOverflowSetup : IDisposable
         {
             var container = (ContentPresenter)Panel.ChildAt(child)!;
             var root = Descendants<Border>(container).First(b => b.Name == "TabRoot");
-            list.Add((root, root.TransformToAncestor(Strip).TransformBounds(new Rect(root.RenderSize)), Pane.Tabs.IndexOf((TabViewModel)container.Content)));
+            list.Add((root, root.TransformToAncestor(Area).TransformBounds(new Rect(root.RenderSize)), Pane.Tabs.IndexOf((TabViewModel)container.Content)));
         }
         return list;
     }
@@ -153,7 +160,8 @@ internal sealed class TabsOverflowSetup : IDisposable
         Isolation.Check(shown.All(s => Math.Abs(s.Rect.Height - 26) < 0.01), $"{label}: 表示しているタブはどれも高さ 26");
 
         var more = Strip.MoreButton;
-        var moreRect = more.TransformToAncestor(Strip).TransformBounds(new Rect(more.RenderSize));
+        // 位置の決まりは、スクロールする所の中の物 (Shown と同じ原点)
+        var moreRect = more.TransformToAncestor(Area).TransformBounds(new Rect(more.RenderSize));
         var lastRowTop = shown.Max(s => s.Rect.Top);
         var lastOfRow = shown.Where(s => Math.Abs(s.Rect.Top - lastRowTop) < 0.5).MaxBy(s => s.Rect.Right);
         var bg = Descendants<Border>(more).First(b => b.Name == "Bg");
@@ -161,8 +169,8 @@ internal sealed class TabsOverflowSetup : IDisposable
             $"{label}: 「他 N ▾」の N が隠れた数と同じ (文字 {more.Content}、隠れた {hidden})");
         var gap = Strip.TabGap;
         Isolation.Check(Math.Abs(moreRect.Top - lastRowTop) < 0.01 && Math.Abs(moreRect.Left - (lastOfRow.Rect.Right + gap)) < 0.01
-                && moreRect.Right <= Strip.ActualWidth - 8 + 0.01,
-            $"{label}: ボタンは最後の行の最後のタブの右 {gap}、列の右端から 8 以上内側 (タブ {lastOfRow.Rect.Right:0.##}、ボタン {moreRect.Left:0.##}〜{moreRect.Right:0.##}、上端 {moreRect.Top:0.##} / 行 {lastRowTop:0.##}、列の幅 {Strip.ActualWidth:0.##})");
+                && moreRect.Right <= Area.ActualWidth - 8 + 0.01,
+            $"{label}: ボタンは最後の行の最後のタブの右 {gap}、スクロールする所の右端から 8 以上内側 (タブ {lastOfRow.Rect.Right:0.##}、ボタン {moreRect.Left:0.##}〜{moreRect.Right:0.##}、上端 {moreRect.Top:0.##} / 行 {lastRowTop:0.##}、スクロールする所の幅 {Area.ActualWidth:0.##})");
         Isolation.Check(Math.Abs(moreRect.Height - 26) < 0.01 && bg.CornerRadius == new CornerRadius(6) && bg.BorderThickness == new Thickness(1)
                 && Is(bg.BorderBrush, "Tnd.Stroke") && Is(more.Foreground, "Tnd.Text1") && more.FontSize == 12 && IsTransparent(bg.Background),
             $"{label}: ボタンは高さ 26・角丸 6・Stroke の 1 px の枠・文字 12 の Text1・地なし (高さ {moreRect.Height:0.##}、枠 {Describe(bg.BorderBrush)}、文字 {Describe(more.Foreground)})");
@@ -192,7 +200,16 @@ internal sealed class TabsOverflowSetup : IDisposable
         Strip.ApplyTabSettings();
         main.Settings.Tree.Visible = _treeBefore;
         _context.Window.ApplyTreeSettings();
+        // 上の ActivateTab は、このペインをアクティブにする (左上でないペインを使った場面のあと、アクティブなペインが替わったまま残っていた)
+        if (_activePaneBefore is not null && !ReferenceEquals(main.ActivePane, _activePaneBefore))
+        {
+            main.Service.ActivatePane(_activePaneBefore.Model);
+            Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
+        }
         Ui.WaitFor(300);
+        // 後の場面は、作る前のアクティブなペインを前提にする (R09: 窓の上のアドレスの行は、アクティブなペインに付いて行く)
+        Isolation.Check(ReferenceEquals(main.ActivePane, _activePaneBefore),
+            $"後片付け: アクティブなペインは作る前のまま (ペイン {(main.ActiveGroup?.Panes.IndexOf(main.ActivePane!) ?? -1) + 1}、作る前 {(main.ActiveGroup?.Panes.IndexOf(_activePaneBefore!) ?? -1) + 1})");
     }
 }
 

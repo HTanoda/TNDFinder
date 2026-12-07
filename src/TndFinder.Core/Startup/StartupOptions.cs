@@ -41,7 +41,8 @@ public sealed record StartupOptions(string? DataDir, bool Perf, IReadOnlyList<st
                 return;
             }
             seenDataDir = true;
-            var value = (raw ?? "").Trim().Trim('"').Trim();
+            // フォルダーの名前の末尾の全角スペースは名前の一部なので削らない (PathNormalizer.TrimPath)
+            var value = TndFinder.Core.Paths.PathNormalizer.TrimPath(TndFinder.Core.Paths.PathNormalizer.TrimPath(raw).Trim('"'));
             if (value.Length == 0)
             {
                 error ??= MissingValueMessage;
@@ -53,11 +54,11 @@ public sealed record StartupOptions(string? DataDir, bool Perf, IReadOnlyList<st
         for (var i = 0; i < args.Count; i++)
         {
             var a = args[i] ?? "";
-            var t = a.Trim();
+            var t = TndFinder.Core.Paths.PathNormalizer.TrimPath(a);
             if (string.Equals(t, DataDirFlag, StringComparison.OrdinalIgnoreCase))
             {
                 // 次の語が値。無い・フラグ (- 始まり) なら値が無い (そのフラグは次の周回で普通に扱う)
-                if (i + 1 < args.Count && (args[i + 1] ?? "").Trim() is { Length: > 0 } next && next[0] != '-')
+                if (i + 1 < args.Count && TndFinder.Core.Paths.PathNormalizer.TrimPath(args[i + 1]) is { Length: > 0 } next && next[0] != '-')
                 {
                     TakeDataDir(next);
                     i++;

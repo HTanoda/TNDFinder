@@ -676,7 +676,7 @@ internal sealed class TabDragLiftScene : IScene
 /// 本物のマウスは使わない (<see cref="TabDragLiftScene"/> と同じ。押下 → StartDrag → DragTo → DropAt を直接呼ぶ。取り込みは記録だけ)。
 /// (a) 相手の帯の上 → 線が相手に出て、線の位置へ移る。(b) 相手の一覧の上 → 線は出ず、相手の IsTabDropTarget。離すと相手の末尾へ移り、そのタブがアクティブ。
 /// (c) 自分の一覧の上 → 線も枠も無く、並びは変わらない。(d) タイトルバー・サイドバーの上 → 変わらない。(e) 窓の外 → 変わらない。
-/// (f) 相手の帯の 20 px 下 (アドレスの行) → 帯の扱い (線が相手に出る)。(g) ピン留めのタブを相手の一覧の上で離す → 相手のピン留めの範囲の末尾。
+/// (f) 相手の帯の 20 px 下 (帯の扱い) → 線が相手に出る。(g) ピン留めのタブを相手の一覧の上で離す → 相手のピン留めの範囲の末尾。
 /// (h) 2×2 の帯の重なり: 上のペインの一覧の下の端 (下のペインの帯の 24 px 以内) は下のペインの帯、それより上は自分の一覧 (取りやめ)。
 /// (i) 枠は 1 つのペインにだけ立ち、ポインターに付いて B → D へ移り、帯の上へ出ると消える。(j) 枠が出ている間の Esc・取り込みの喪失で枠が消える。
 /// (k) 動きあり: 相手の一覧の上で離すと、写しは移った後のタブの位置 (相手の帯の中) へ落ち着く。取りやめなら元の位置へ戻る。
@@ -1028,7 +1028,7 @@ internal sealed class TabDropZonesScene : IScene
             Unchanged("(e) 窓の外で離した", before);
         }
 
-        // ---- (f) 相手の帯の 20 px 下 ----
+        // ---- (f) 相手の帯の 20 px 下 (帯の扱い) ----
 
         private void BelowOtherStrip()
         {
@@ -1180,7 +1180,7 @@ internal sealed class TabDropZonesScene : IScene
         private void Shoot(string part)
         {
             context.Shoot(_window, part);
-            // 上の 2 ペイン (A・B) の全体の 2 倍の切り抜き: 帯・アドレスの行・一覧と、その上の写し (一覧の中央の写しも入る)
+            // 上の 2 ペイン (A・B) の全体の 2 倍の切り抜き: 帯・一覧と、その上の写し (一覧の中央の写しも入る。R09 の既定のオフでは、ペインの中にアドレスの行は無い)
             var root = (FrameworkElement)_window.Content;
             var a = Offset(View(A), root);
             var b = Offset(View(B), root);

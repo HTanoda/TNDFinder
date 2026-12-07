@@ -188,9 +188,8 @@ internal sealed class BackgroundThemesScene : IScene
         CheckPixel(bmp, Local(row, root, root.ActualWidth - 60, 43.5), stroke, $"[{tag}] ツールバーの下の線 = Surface の上の Stroke");
         CheckPixel(bmp, Local(row, root, root.ActualWidth - 60, 42.5), surface, $"[{tag}] 線の上はツールバーの Surface");
 
-        // パンくず欄 (Surface の上の Subtle): 欄の右寄りの上端の近く (文字の無い所)
-        var pane = context.Main.ActiveGroup!.Panes.First(p => p.IsActive);
-        var area = (Border)BarOf(ViewOf(context, pane)).FindName("AddressArea")!;
+        // パンくず欄 (Surface の上の Subtle): 窓の上の行の欄の右寄りの上端の近く (文字の無い所。ペインの選び方に依らない)
+        var area = (Border)AddressRows.TopBar(window).FindName("AddressArea")!;
         CheckPixel(bmp, Local(area, root, area.ActualWidth - 30, 3), subtle, $"[{tag}] パンくず欄の地 = Surface の上の Subtle");
 
         // ステータスバー (Base)
@@ -286,9 +285,10 @@ internal sealed class BackgroundThemesScene : IScene
         var list = setup.Pane.TabList;
         var view = strip.OverflowListControl;
         var pane = setup.Pane;
-        var bar = BarOf(ViewOf(context, pane));
+        // アクティブなタブの「+」の働き: 窓の上の行のボタン・箱・差し込み口と、その ViewModel (R09)
+        var bar = AddressRows.TopBar(window);
         var newButton = (Button)bar.FindName("NewButton")!;
-        var item = pane.ActiveTab!.Breadcrumb.NewItem;
+        var item = AddressRows.TopVm(pane.ActiveTab!).NewItem;
         var focused = new List<TextBox>();
         var listRequests = 0;
         strip.PopupOpenOverride = null;

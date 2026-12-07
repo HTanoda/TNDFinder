@@ -83,8 +83,10 @@ public sealed class ShellFileOpsTests : IDisposable
     }
 
     /// <summary>
-    /// Task 5 F7: 種類ごとの数え。作業用スレッドを前の仕事で塞いでおき、名前の変更を積む (積まれている = InFlight)。終了で取り消すと、
-    /// 取り消した名前の変更が 1 と数えられ、ファイルの名前は変わっていない (テストの一時フォルダーの中だけ)。
+    /// Task 5 F7: 種類ごとの数え。作業用スレッドを前の仕事で塞いでおき、削除を積む (積まれている = InFlight)。終了で取り消すと、
+    /// 取り消した削除が 1 と数えられ、ファイルは残っている (テストの一時フォルダーの中だけ)。
+    /// R08 から、名前の変更は作業用スレッドに積まれない (その操作だけのスレッドで走る) ので、積む操作を削除に替えた (主張は同じ)。
+    /// 帳簿で待っている名前の変更の取り消しの数えは <c>Gate_close_counts_a_waiting_rename_as_cancelled_once</c>。
     /// </summary>
     [Fact]
     public async Task Operations_are_counted_by_kind_and_queued_ones_cancelled_at_shutdown_are_reported()
@@ -105,10 +107,12 @@ public sealed class ShellFileOpsTests : IDisposable
         });
         Assert.True(started.Wait(5000));
 
-        var rename = ops.RenameAsync(file, "見積_新.txt");
-        Assert.True(ops.InFlight(Core.Startup.FileOpKind.Rename));
-        Assert.False(ops.InFlight(Core.Startup.FileOpKind.Delete));
-        Assert.False(ops.WaitUntilIdle(Core.Startup.FileOpKind.Rename, TimeSpan.FromMilliseconds(200)));
+        var delete = ops.DeleteAsync(new[] { file }, permanent: true);
+        Assert.True(ops.InFlight(Core.Startup.FileOpKind.Delete));
+        Assert.False(ops.InFlight(Core.Startup.FileOpKind.Rename));
+        Assert.False(ops.WaitUntilIdle(Core.Startup.FileOpKind.Delete, TimeSpan.FromMilliseconds(200)));
+        // 帳簿の待ちが明けて、作業用スレッドの列に積まれるまで待つ (塞いでいる仕事と合わせて 2 つ)。積まれる前に終了すると、取り消しではなく「積めなかった」になる
+        Assert.True(SpinWait.SpinUntil(() => worker.QueuedCount == 2, 10_000));
 
         var shutdown = Task.Run(() => worker.Shutdown(TimeSpan.FromSeconds(5), cancelQueued: true));
         // 眠らずに、門が閉じるまで待つ (上限つき。通しのレビュー V3)
@@ -116,13 +120,12 @@ public sealed class ShellFileOpsTests : IDisposable
         release.Set();
 
         Assert.True(await shutdown);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rename);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => delete);
         var counts = ops.Counts();
-        Assert.Equal(1, counts.Single(c => c.Kind == Core.Startup.FileOpKind.Rename).Cancelled);
+        Assert.Equal(1, counts.Single(c => c.Kind == Core.Startup.FileOpKind.Delete).Cancelled);
         Assert.All(counts, c => Assert.Equal(0, c.Running));
-        Assert.False(ops.InFlight(Core.Startup.FileOpKind.Rename));
+        Assert.False(ops.InFlight(Core.Startup.FileOpKind.Delete));
         Assert.NotNull(AttributesOrNullIfAbsent(file));
-        Assert.Null(AttributesOrNullIfAbsent(Path.Combine(parent, "見積_新.txt")));
     }
 
     /// <summary>
@@ -225,6 +228,7 @@ public sealed class ShellFileOpsTests : IDisposable
     /// <summary>
     /// 最終レビュー B の FB7: 作業用スレッドが終わったあと (積めずに同期で投げる) の操作は、積んだと数えたままにしない
     /// (数えが残ると、終了の待ちと WARN が「まだ積まれている」と読む)。対象はテストの一時フォルダーのファイル (積めないので触れない)。
+    /// R08 から、作業用スレッドに積むのは削除だけなので、操作を削除に替えた (主張は同じ。例外は、帳簿の待ちのあとなので、タスクに乗って返る)。
     /// </summary>
     [Fact]
     public async Task An_operation_that_cannot_be_queued_is_not_left_counted()
@@ -237,9 +241,9 @@ public sealed class ShellFileOpsTests : IDisposable
         var ops = new ShellFileOps(IntPtr.Zero, _log, worker);
         worker.Dispose();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => ops.RenameAsync(file, "控え_新.txt"));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => ops.DeleteAsync(new[] { file }, permanent: true));
 
-        Assert.False(ops.InFlight(Core.Startup.FileOpKind.Rename));
+        Assert.False(ops.InFlight(Core.Startup.FileOpKind.Delete));
         Assert.All(ops.Counts(), c => Assert.Equal(0, c.Running));
         Assert.NotNull(AttributesOrNullIfAbsent(file));
     }
@@ -1067,5 +1071,308 @@ public sealed class ShellFileOpsTests : IDisposable
         // (呼び出しそのものから同期に投げる。シェルにも差し替えにも渡さない)
         Assert.Throws<ArgumentException>(() => { _ = ops.RenameReportingAsync(file, "見積:改.txt"); });
         Assert.Single(calls);
+    }
+
+    // ---- R08 Task 3: 帳簿 (FileOpGate) を通す ----
+
+    private static readonly DateTimeOffset FixedTime = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+
+    /// <summary>
+    /// 見直しつきの削除を、作業用スレッドの上の差し替え (シェルの代わり) の中で止める。見直しは決まった姿を返す (本物のフォルダーの日時の揺れを見ない)。
+    /// 何も消さない (差し替えなので、シェルに渡らない)。<c>entered</c> が立ったら、削除は作業用スレッドの上で走っている。
+    /// </summary>
+    private static Task<ShellDeleteResult> StopDeleteIn(ShellFileOps ops, string target, ManualResetEventSlim entered, ManualResetEventSlim release)
+    {
+        ops.RecheckOverrideForHarness = _ => DeleteNow.Present(true, 0, FixedTime, FixedTime);
+        ops.DeleteOverrideForHarness = (_, _) =>
+        {
+            entered.Set();
+            release.Wait(10_000);
+        };
+        return ops.DeleteCheckedAsync(new[] { target }, new[] { new DeleteSeen(true, 0, FixedTime, FixedTime) }, permanent: true, warnIfNotRecycled: false);
+    }
+
+    /// <summary>
+    /// R08 の届いた声の形: 作業用スレッドが (大きい削除で) ふさがっていても、関わりの無い新規作成と名前の変更は、その操作だけのスレッドで終わる。
+    /// 直す前: どちらも、ふさいだ作業用スレッドの列の後ろに積まれ、5 秒では終わらない。
+    /// </summary>
+    [Fact]
+    public async Task Create_and_rename_finish_while_the_delete_worker_is_blocked()
+    {
+        var other = Path.Combine(_root, "別");
+        Directory.CreateDirectory(other);
+        File.WriteAllBytes(Path.Combine(other, "資料.txt"), new byte[3]);
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        using var hold = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var holder = _worker.RunAsync(() =>
+        {
+            started.Set();
+            hold.Wait(15_000);
+            return 0;
+        });
+        Assert.True(started.Wait(5000));
+        try
+        {
+            var creating = ops.CreateAsync(other, "新しいフォルダー", folder: true);
+            var renaming = ops.RenameReportingAsync(Path.Combine(other, "資料.txt"), "資料2.txt");
+            Assert.Same(creating, await Task.WhenAny(creating, Task.Delay(5000)));
+            Assert.Same(renaming, await Task.WhenAny(renaming, Task.Delay(5000)));
+            Assert.True(Directory.Exists(Path.Combine(other, "新しいフォルダー")));
+            Assert.True(File.Exists(Path.Combine(other, "資料2.txt")));
+            Assert.False(holder.IsCompleted); // 作業用スレッドは、まだふさがっている
+        }
+        finally
+        {
+            hold.Set();
+            await holder;
+        }
+    }
+
+    /// <summary>止めた削除の中への新規作成は、削除が終わるまで待ち、待つ知らせ (onWaiting) が 1 回来る。</summary>
+    [Fact]
+    public async Task Create_inside_an_in_flight_delete_target_waits()
+    {
+        var target = Path.Combine(_root, "古い資料");
+        Directory.CreateDirectory(target);
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var deleting = StopDeleteIn(ops, target, entered, release);
+        try
+        {
+            Assert.True(entered.Wait(5000));
+            var waited = 0;
+            var creating = ops.CreateAsync(target, "新しいフォルダー", folder: true, onWaiting: () => Interlocked.Increment(ref waited));
+
+            await Task.Delay(300);
+            Assert.False(creating.IsCompleted);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref waited) > 0, 2000));
+            release.Set();
+            Assert.Same(creating, await Task.WhenAny(creating, Task.Delay(5000)));
+            Assert.Equal(1, Volatile.Read(ref waited));
+            Assert.True(Directory.Exists(Path.Combine(target, "新しいフォルダー")));
+        }
+        finally
+        {
+            release.Set();
+            await deleting;
+        }
+    }
+
+    /// <summary>止めた削除と関わりの無い新規作成は、すぐ終わり、待つ知らせは来ない。</summary>
+    [Fact]
+    public async Task Unrelated_create_does_not_call_onWaiting()
+    {
+        var target = Path.Combine(_root, "古い資料");
+        var other = Path.Combine(_root, "別");
+        Directory.CreateDirectory(target);
+        Directory.CreateDirectory(other);
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var deleting = StopDeleteIn(ops, target, entered, release);
+        try
+        {
+            Assert.True(entered.Wait(5000));
+            var waited = 0;
+            var creating = ops.CreateAsync(other, "新しいフォルダー", folder: true, onWaiting: () => Interlocked.Increment(ref waited));
+
+            Assert.Same(creating, await Task.WhenAny(creating, Task.Delay(5000)));
+            Assert.Equal(0, Volatile.Read(ref waited));
+            Assert.True(Directory.Exists(Path.Combine(other, "新しいフォルダー")));
+        }
+        finally
+        {
+            release.Set();
+            await deleting;
+        }
+    }
+
+    /// <summary>同じ親への新規作成を 2 回続けて出すと、出した順に「新しいフォルダー」「新しいフォルダー (2)」になる (Review Focus 5)。</summary>
+    [Fact]
+    public async Task Two_new_folders_in_one_parent_keep_their_order()
+    {
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        for (var i = 0; i < 20; i++)
+        {
+            var parent = Path.Combine(_root, "順_" + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(parent);
+
+            var first = ops.CreateAsync(parent, "新しいフォルダー", folder: true);
+            var second = ops.CreateAsync(parent, "新しいフォルダー", folder: true);
+
+            Assert.Equal("新しいフォルダー", Path.GetFileName((await first).Path));
+            Assert.Equal("新しいフォルダー (2)", Path.GetFileName((await second).Path));
+        }
+    }
+
+    /// <summary>帳簿で待っている名前の変更は、待っている間ずっと「積まれている」(InFlight) に数わる (0 に見える間が無い)。</summary>
+    [Fact]
+    public async Task A_waiting_rename_stays_in_flight_until_it_starts()
+    {
+        var target = Path.Combine(_root, "古い資料");
+        Directory.CreateDirectory(target);
+        File.WriteAllBytes(Path.Combine(target, "a.txt"), new byte[1]);
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var deleting = StopDeleteIn(ops, target, entered, release);
+        Task<ShellRenameResult>? renaming = null;
+        try
+        {
+            Assert.True(entered.Wait(5000));
+            renaming = ops.RenameReportingAsync(Path.Combine(target, "a.txt"), "b.txt");
+            var seen = new List<bool>();
+            for (var i = 0; i < 50; i++)
+            {
+                seen.Add(ops.InFlight(Core.Startup.FileOpKind.Rename));
+                Thread.Sleep(2);
+            }
+            Assert.All(seen, Assert.True);
+            Assert.False(renaming.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            await deleting;
+            if (renaming is not null)
+            {
+                await renaming;
+            }
+        }
+    }
+
+    /// <summary>帳簿で待っている名前の変更は、門を閉じると取り消しで終わり、「始まる前に取り消した」に 1 回だけ数わる (Review Focus 4)。</summary>
+    [Fact]
+    public async Task Gate_close_counts_a_waiting_rename_as_cancelled_once()
+    {
+        var target = Path.Combine(_root, "古い資料");
+        Directory.CreateDirectory(target);
+        var file = Path.Combine(target, "a.txt");
+        File.WriteAllBytes(file, new byte[1]);
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var deleting = StopDeleteIn(ops, target, entered, release);
+        try
+        {
+            Assert.True(entered.Wait(5000));
+            var waited = 0;
+            var renaming = ops.RenameReportingAsync(file, "b.txt", onWaiting: () => Interlocked.Increment(ref waited));
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref waited) > 0, 5000)); // 帳簿で待っている
+
+            ops.Gate.Close();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renaming);
+            var counts = ops.Counts();
+            Assert.Equal(1, counts.Single(c => c.Kind == Core.Startup.FileOpKind.Rename).Cancelled);
+            Assert.Equal(0, counts.Single(c => c.Kind == Core.Startup.FileOpKind.Rename).Running);
+            Assert.False(ops.InFlight(Core.Startup.FileOpKind.Rename));
+            Assert.NotNull(AttributesOrNullIfAbsent(file));
+        }
+        finally
+        {
+            release.Set();
+            await deleting;
+        }
+    }
+
+    /// <summary>確認用ハーネスの差し替えを通る道も、帳簿で待つ (関わりの在る Entry が外れるまで、差し替えは呼ばれない)。</summary>
+    [Fact]
+    public async Task Harness_overrides_go_through_the_gate()
+    {
+        var target = Path.Combine(_root, "古い資料");
+        Directory.CreateDirectory(target);
+        var called = 0;
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker)
+        {
+            CreateOverrideForHarness = (parent, name, _) =>
+            {
+                Interlocked.Increment(ref called);
+                return new ShellOpResult(ShellOpOutcome.Done, Path.Combine(parent, name));
+            },
+        };
+        var earlier = ops.Gate.Enter(Core.Startup.FileOpKind.Delete, new[] { FileOpTouch.Of(target) });
+        try
+        {
+            var creating = ops.CreateAsync(target, "下書き", folder: true);
+
+            await Task.Delay(300);
+            Assert.Equal(0, Volatile.Read(ref called));
+            Assert.False(creating.IsCompleted);
+            earlier.Dispose();
+            Assert.Same(creating, await Task.WhenAny(creating, Task.Delay(5000)));
+            Assert.Equal(1, Volatile.Read(ref called));
+        }
+        finally
+        {
+            earlier.Dispose();
+        }
+    }
+
+    /// <summary>「元に戻す」と自前の移動の口 (RunUndoAsync・RunMoveAsync) は、帳簿で待たない (外側で 1 回だけ載せる。設計書 5.5・5.6)。</summary>
+    [Fact]
+    public async Task Move_and_undo_runners_do_not_enter_the_gate()
+    {
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+        // Parent が空 = 「分からない」= どの操作とも関わりが在る
+        using var unknown = ops.Gate.Enter(Core.Startup.FileOpKind.Delete, new[] { new FileOpTouch(string.Empty, "x", false) });
+
+        var undoing = ops.RunUndoAsync<object>("試し", OperationFlags.NoConfirmMkDir, _ => null);
+        var moving = ops.RunMoveAsync<object>("試し", OperationFlags.NoConfirmMkDir, _ => null);
+
+        Assert.Same(undoing, await Task.WhenAny(undoing, Task.Delay(2000)));
+        Assert.Same(moving, await Task.WhenAny(moving, Task.Delay(2000)));
+    }
+
+    /// <summary>
+    /// R08 の試用のログの問い: 別のスレッドの新規作成・名前の変更が並んで走っても、走っている完全削除は「中止」と記録されない
+    /// (<c>AnyOperationsAborted</c> が立たない)。並んだことは、削除が終わる前に終わった操作の数で確かめる。
+    /// </summary>
+    [Fact]
+    public async Task Parallel_create_and_rename_do_not_mark_a_running_delete_as_aborted()
+    {
+        var target = Path.Combine(_root, "古い資料");
+        for (var d = 0; d < 20; d++)
+        {
+            var sub = Path.Combine(target, "束_" + d.ToString("00", System.Globalization.CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(sub);
+            for (var f = 0; f < 300; f++)
+            {
+                File.WriteAllBytes(Path.Combine(sub, "f" + f.ToString("000", System.Globalization.CultureInfo.InvariantCulture) + ".txt"), Array.Empty<byte>());
+            }
+        }
+        var other = Path.Combine(_root, "別");
+        Directory.CreateDirectory(other);
+        for (var i = 0; i < 30; i++)
+        {
+            File.WriteAllBytes(Path.Combine(other, "資料_" + i.ToString("000", System.Globalization.CultureInfo.InvariantCulture) + ".txt"), Array.Empty<byte>());
+        }
+        var ops = new ShellFileOps(IntPtr.Zero, _log, _worker);
+
+        var deleting = ops.DeleteAsync(new[] { target }, permanent: true);
+        var finishedBeforeDelete = 0;
+        for (var i = 0; i < 30 && !deleting.IsCompleted; i++)
+        {
+            await ops.CreateAsync(other, "新しいフォルダー", folder: true);
+            if (!deleting.IsCompleted)
+            {
+                finishedBeforeDelete++;
+            }
+            var n = i.ToString("000", System.Globalization.CultureInfo.InvariantCulture);
+            await ops.RenameReportingAsync(Path.Combine(other, "資料_" + n + ".txt"), "名簿_" + n + ".txt");
+            if (!deleting.IsCompleted)
+            {
+                finishedBeforeDelete++;
+            }
+        }
+
+        Assert.Equal(ShellFailure.None, await deleting);
+        Assert.Null(AttributesOrNullIfAbsent(target));
+        Assert.True(finishedBeforeDelete > 0, "並んで終わった操作が無い (削除が速すぎる)");
+        var lines = Directory.GetFiles(_logDir, "app-*.log").SelectMany(File.ReadAllLines).ToArray();
+        Assert.DoesNotContain(lines, l => l.Contains("delete は中止されました", StringComparison.Ordinal));
+        Console.WriteLine($"並んで終わった操作: {finishedBeforeDelete}");
     }
 }

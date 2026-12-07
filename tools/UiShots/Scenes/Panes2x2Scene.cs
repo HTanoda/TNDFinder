@@ -35,11 +35,12 @@ internal sealed class Panes2x2Scene : IScene
         var gapV = bl.Top - tl.Bottom;
         Isolation.Check(Math.Abs(gapH - SplitGrid.SplitterThickness) < 0.01 && Math.Abs(gapV - SplitGrid.SplitterThickness) < 0.01,
             $"カードの箱の間 {SplitGrid.SplitterThickness} (横 {gapH:0.##}、縦 {gapV:0.##})。見える枠の間 {gapH + 2 * outerDip:0.##}");
-        var toolbar = (FrameworkElement)context.Window.FindName("ToolBarRow")!;
+        // 上の余白の基準は、本体の上の行 = 窓の上のアドレスの行の下端 (R09。お気に入りバーは、この場面では出ていない)
+        var topRow = AddressRows.TopRow(context.Window);
         var status = (FrameworkElement)context.Window.FindName("StatusBarRow")!;
         var right = root.ActualWidth - tr.Right;
         var bottom = Offset(status, root).Y - Box(cards[3]).Bottom;
-        var top = tl.Top - (Offset(toolbar, root).Y + toolbar.ActualHeight);
+        var top = tl.Top - (Offset(topRow, root).Y + topRow.ActualHeight);
         Isolation.Check(Math.Abs(right - 7) < 0.01 && Math.Abs(bottom - 7) < 0.01 && Math.Abs(top - 7) < 0.01,
             $"本体の余白 上 {top:0.##}・右 {right:0.##}・下 {bottom:0.##} (どれも 7。見える枠まで {7 + outerDip:0.##})");
         Isolation.Check(views.All(v => v.Opacity == 1), "どのペインも不透明度 1 (薄くしない)");
@@ -55,9 +56,9 @@ internal sealed class Panes2x2Scene : IScene
         for (var i = 0; i < views.Count; i++)
         {
             var label = $"ペイン {i + 1}{(group.Panes[i].IsActive ? " (アクティブ)" : "")}";
-            // アドレス行の高さで読む (左端の数列は地のまま。一覧の行は選択の印が縁のそばに来ることがある)
-            var crumb = (FrameworkElement)views[i].FindName("Breadcrumb")!;
-            CheckEdge(bmp, root, views[i], Offset(crumb, views[i]).Y + crumb.ActualHeight / 2, group.Panes[i].IsActive, scale, label, out _);
+            // 一覧の高さの中央で読む (R09: アドレスの行の位置に頼らない)
+            var list = ListChecks.FileListOf(views[i]);
+            CheckEdge(bmp, root, views[i], Offset(list, views[i]).Y + list.ActualHeight / 2, group.Panes[i].IsActive, scale, label, out _);
         }
         context.Shoot();
     }

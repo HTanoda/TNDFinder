@@ -215,7 +215,7 @@ public static class PasteRouting
         TryCanonical(path, out canonical, out parent, out _);
 
     /// <summary>上と同じ。<paramref name="depth"/> は根の下の段の数 (根そのものは 0。<c>K:\共有\案件A</c> は 2、<c>\\サーバー\共有\案件A</c> は 1)。</summary>
-    private static bool TryCanonical(string? path, out string canonical, out string? parent, out int depth)
+    internal static bool TryCanonical(string? path, out string canonical, out string? parent, out int depth)
     {
         canonical = string.Empty;
         parent = null;
@@ -482,7 +482,7 @@ public static class PasteRouting
     private static readonly string[] ConnectedEndings = { ".htm", ".html", "_files", ".files", "-files" };
 
     /// <summary><paramref name="path"/> が <paramref name="parent"/> と同じか、その下 (末尾の区切りを落とし、大文字と小文字を畳む。「親 + <c>\</c>」で始まる)。</summary>
-    private static bool SameOrUnder(string path, string parent)
+    internal static bool SameOrUnder(string path, string parent)
     {
         // 呼ぶたびに文字列を作らない (Codex 6 の指摘 7): 長さと、境目の 1 文字と、頭の一致で見る
         var p = path.AsSpan().TrimEnd('\\');
@@ -504,7 +504,7 @@ public static class PasteRouting
     /// 本当のパス (<c>GetFinalPathNameByHandle</c> の値) の頭を外す: <c>\\?\UNC\サーバー\…</c> → <c>\\サーバー\…</c>、<c>\\?\C:\…</c> → <c>C:\…</c>。
     /// それ以外 (<c>\\?\Volume{…}</c> など) は、そのまま返す (<see cref="TryCanonical(string?, out string, out string?, out int)"/> が断る)。
     /// </summary>
-    private static string WithoutDevicePrefix(string path)
+    internal static string WithoutDevicePrefix(string path)
     {
         if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
             return @"\\" + path[8..];

@@ -117,7 +117,8 @@ internal sealed class PaneTabsStatesScene : IScene
             var bTitle = Part<TextBlock>(b(bLocked), "TitleText");
             var d = NearestDistance(bmp, root, bTitle, "Tnd.Text1");
             Isolation.Check(d <= 6, $"非アクティブなペインの選択タブの文字が薄くない (Text1 との差 {d}、6 以下)");
-            var bodyB = (FrameworkElement)viewB.FindName("Breadcrumb")!;
+            // 縁を読む高さは、一覧の高さの中央 (R09: アドレスの行の位置に頼らない)
+            var bodyB = (FrameworkElement)viewB.FindName("FileList")!;
             CheckEdge(bmp, root, viewA, Offset(bodyB, viewB).Y + bodyB.ActualHeight / 2, active: true, scale, "左上 (アクティブ)", out var contentA1);
             CheckEdge(bmp, root, viewB, Offset(bodyB, viewB).Y + bodyB.ActualHeight / 2, active: false, scale, "右上 (非アクティブ)", out _);
             var listA = (FrameworkElement)viewA.FindName("FileList")!;

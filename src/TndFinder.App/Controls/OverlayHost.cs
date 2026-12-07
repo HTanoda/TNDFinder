@@ -386,6 +386,18 @@ public sealed class OverlayHost : FrameworkElement
         Dispatcher.InvokeAsync(pending.Run, DispatcherPriority.Input);
     }
 
+    /// <summary>
+    /// 離しを待つフォーカスの戻しのうち、宛先が <paramref name="owner"/> (かその中の要素) の物だけを捨てる (R09: 窓の上のアドレスの行は、結び付く相手が替わっても隠れないので、
+    /// 「宛先が隠れたら捨てる」が効かない。相手が替わった時に窓が呼ぶ。設計書 2026-12-03 の 5.2)。ほかの宛先の待ちは、そのまま。
+    /// </summary>
+    internal void DropReturnFocusFor(DependencyObject owner)
+    {
+        if (_pending is { } pending && (ReferenceEquals(pending.Target, owner) || pending.Target.IsDescendantOf(owner)))
+        {
+            DropAfterRelease();
+        }
+    }
+
     private void DropAfterRelease()
     {
         if (_pending is { } pending)

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -27,6 +28,9 @@ public partial class PaneView : UserControl
     public PaneView()
     {
         InitializeComponent();
+        // 行の部品は、結ぶまで親の DataContext を受け継がない (null)。DataContext が入ったら、その時の設定で結ぶ
+        ApplyDisplaySettings();
+        DataContextChanged += (_, _) => ApplyDisplaySettings();
         UpdateEdge();
         Loaded += (_, _) => UpdateEdge();
     }
@@ -94,7 +98,10 @@ public partial class PaneView : UserControl
     }
 
     /// <summary>アドレスの編集・絞り込み欄を抜けた: 一覧にフォーカスを戻す。</summary>
-    private void OnBreadcrumbFocusListRequested(object? sender, EventArgs e) => FileList.FocusList();
+    private void OnBreadcrumbFocusListRequested(object? sender, EventArgs e) => FocusListFromAddressRow();
+
+    /// <summary>アドレスの行 (このペインの行か、窓の上の行。R09) を抜けた: 一覧にフォーカスを戻す。</summary>
+    internal void FocusListFromAddressRow() => FileList.FocusList();
 
     /// <summary>
     /// 「他 N ▾」の一覧を利用者が閉じた (行を選んだ・Esc・外側のクリック): キーボードを一覧へ戻す。選んだタブの選択とスクロールの位置は変えない
@@ -102,7 +109,13 @@ public partial class PaneView : UserControl
     /// 一覧は選んだタブへ同期で切り替わっているが、そのタブの選択の戻しは Loaded で走るので、それより後 (同じ Loaded の後ろ) で行う。
     /// モーダルの確認 (ピン留めのタブを閉じる確認など) が開いている間は頼まない (確認の後ろの一覧へフォーカスを送らない)。
     /// </summary>
-    private void OnTabStripFocusListRequested(object? sender, EventArgs e)
+    private void OnTabStripFocusListRequested(object? sender, EventArgs e) => FocusListAfterOverlayClose();
+
+    /// <summary>
+    /// <see cref="OnTabStripFocusListRequested"/> の中身 (窓の上の行からも呼ぶ。R09)。<paramref name="stillWanted"/> が在れば、遅れて走る直前に確かめ、
+    /// false なら何もしない (頼んだあとにアクティブなペインやタブが替わった。古い相手へフォーカスを送らない。設計書 2026-12-03 の 5.2)。
+    /// </summary>
+    internal void FocusListAfterOverlayClose(Func<bool>? stillWanted = null)
     {
         if (ComponentDispatcher.IsThreadModal)
         {
@@ -110,7 +123,7 @@ public partial class PaneView : UserControl
         }
         Dispatcher.InvokeAsync(() =>
         {
-            if (!ComponentDispatcher.IsThreadModal)
+            if (!ComponentDispatcher.IsThreadModal && (stillWanted is null || stillWanted()))
             {
                 FileList.FocusForActivation(null);
             }
@@ -122,7 +135,10 @@ public partial class PaneView : UserControl
     /// 窓の論理フォーカスだけを一覧へ (<see cref="FileListView.FocusForActivation"/> に窓を渡す。KeyBindingService.FocusActivePaneList と同じ形)。
     /// 本物のフォーカスは取らない (ほかのアプリの入力を奪わない)。戻ってきたときに、キーが一覧に効く。モーダルの確認の間は頼まない。
     /// </summary>
-    private void OnFocusListLogicalRequested(object? sender, EventArgs e)
+    private void OnFocusListLogicalRequested(object? sender, EventArgs e) => FocusListLogical();
+
+    /// <summary><see cref="OnFocusListLogicalRequested"/> の中身 (窓の上の行からも呼ぶ。R09)。</summary>
+    internal void FocusListLogical()
     {
         if (ComponentDispatcher.IsThreadModal || Window.GetWindow(this) is not { } window)
         {
@@ -133,6 +149,37 @@ public partial class PaneView : UserControl
 
     /// <summary>アドレス行の幅がこれ未満なら、絞り込み欄を短く (150) してプレースホルダーを「絞り込み」だけにする (設計書 5.7 の 520)。</summary>
     internal const double FilterNarrowBelow = 520;
+
+    /// <summary>
+    /// ペインの行の出し入れ (features.paneAddressRows。設計書 2026-12-03 の 5.4)。行の表示と、パンくず・絞り込み欄の DataContext の結び付けは、ここ 1 か所でだけ入れる。
+    /// オン: 行を出し、パンくずを今のタブの PaneBreadcrumb に、欄を今のタブの一覧に結ぶ。オフ: 行を畳み、2 つの結び付けを外して DataContext を null にする
+    /// (ペインの行の ViewModel を作らない。隠れた欄が Ctrl+E の頼みを受けない。外すとパンくずの打ちかけは BreadcrumbBar が取りやめる)。
+    /// 設定の反映 (SettingsApplier) と、このペインの DataContext が替わった時 (作られた・つなぎ替えられた表示) に呼ぶ。
+    /// </summary>
+    internal void ApplyDisplaySettings()
+    {
+        var on = DataContext is PaneViewModel { Settings.Features.PaneAddressRows: true };
+        AddressRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        BindRowPart(Breadcrumb, on ? "ActiveTab.PaneBreadcrumb" : null);
+        BindRowPart(Filter, on ? "ActiveTab.List" : null);
+    }
+
+    /// <summary>
+    /// 行の部品の DataContext を、このペインの DataContext からの <paramref name="path"/> に結ぶ (既に結んで在れば何もしない)。null なら結び付けを外して、明示の null を入れる
+    /// (外しただけだと、親の PaneViewModel を受け継いで、型の違う物に結ばれる)。
+    /// </summary>
+    private static void BindRowPart(FrameworkElement part, string? path)
+    {
+        if (path is null)
+        {
+            BindingOperations.ClearBinding(part, DataContextProperty);
+            part.DataContext = null;
+        }
+        else if (BindingOperations.GetBinding(part, DataContextProperty)?.Path.Path != path)
+        {
+            part.SetBinding(DataContextProperty, new Binding(path));
+        }
+    }
 
     private void OnAddressRowSizeChanged(object sender, SizeChangedEventArgs e) => Filter.IsNarrow = e.NewSize.Width < FilterNarrowBelow;
 

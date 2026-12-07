@@ -23,8 +23,6 @@ internal static class OverlayChecks
     /// <summary>要素の枠 (重ね層の座標)。</summary>
     public static Rect RectIn(FrameworkElement element, Visual to) => element.TransformToVisual(to).TransformBounds(new Rect(element.RenderSize));
 
-    public static BreadcrumbBar BarOf(TndFinder.App.Views.PaneView view) => (BreadcrumbBar)view.FindName("Breadcrumb")!;
-
     /// <summary>
     /// 閉じたあとの主張: 層は何も出しておらず (子 0)、当たり判定も外側の面も無く、中身は親を持たず (層は参照を残さない)、最後の理由が <paramref name="expected"/>。
     /// </summary>

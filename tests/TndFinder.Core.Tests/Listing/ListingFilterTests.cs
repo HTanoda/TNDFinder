@@ -19,6 +19,32 @@ public class ListingFilterTests
         return e;
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("　", false)]
+    [InlineData("見積", true)]
+    [InlineData(" *.xlsx ", true)]
+    public void IsEffective(string? filter, bool expected)
+    {
+        Assert.Equal(expected, ListingFilter.IsEffective(filter));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("見積")]
+    public void IsEffective_AgreesWithApply(string? filter)
+    {
+        var items = new[] { File("見積.xlsx"), File("a.txt"), File("b.txt") };
+
+        var kept = ListingFilter.Apply(items, filter).Count();
+
+        Assert.Equal(!ListingFilter.IsEffective(filter), kept == 3);
+    }
+
     [Fact]
     public void SplitHidden_ShowHidden_ReturnsSameInstance()
     {

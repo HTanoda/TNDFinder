@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>0.6.1</Version>
+    <Version>0.8.2</Version>
     <!-- Code signing: every file of one build must carry the same product version, so no commit hash is appended. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Nullable>enable</Nullable>

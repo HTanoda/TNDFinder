@@ -305,6 +305,39 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void SettingsStore_ListDoubleClickBlankGoesUp_DefaultsToFalse_RoundTrips()
+    {
+        // 無い settings.json と、list の節にキーが無いもの (前の版から上げた人) は既定 false (何も無い所のダブルクリックは今までどおり)
+        Assert.False(NewStore().LoadSettings().List.DoubleClickBlankGoesUp);
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(Path.Combine(Dir, "settings.json"), "{\n  \"list\": { \"density\": \"Normal\" }\n}\n");
+        var store = NewStore();
+        var s = store.LoadSettings();
+        Assert.False(s.List.DoubleClickBlankGoesUp);
+
+        s.List.DoubleClickBlankGoesUp = true;
+        store.SaveSettings(s);
+
+        Assert.Contains("\"doubleClickBlankGoesUp\": true", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        Assert.True(store.LoadSettings().List.DoubleClickBlankGoesUp);
+    }
+
+    [Fact]
+    public void SettingsStore_TreePerGroupVisible_DefaultsToFalse_RoundTrips()
+    {
+        // 既定は false (無い settings.json と、tree の節にキーが無いもの)。true にして保存して読み直すと true
+        Assert.False(NewStore().LoadSettings().Tree.PerGroupVisible);
+        var store = NewStore();
+        var s = store.LoadSettings();
+
+        s.Tree.PerGroupVisible = true;
+        store.SaveSettings(s);
+
+        Assert.Contains("\"perGroupVisible\": true", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        Assert.True(store.LoadSettings().Tree.PerGroupVisible);
+    }
+
+    [Fact]
     public void SettingsStore_ListShowHidden_DefaultsToFalse_RoundTrips()
     {
         // 0.2.4: 隠し項目を出す設定。無い settings.json と、list の節に showHidden が無いもの (0.2.3 から上げた人) は既定 false
@@ -466,6 +499,30 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Contains("\"spotlight\": true", File.ReadAllText(Path.Combine(Dir, "settings.json")));
         Assert.True(store.LoadSettings().Panes.Spotlight);
+    }
+
+    [Fact]
+    public void PaneAddressRows_RoundTrips_AndTheKeyIsCamelCase()
+    {
+        var store = NewStore();
+        var s = store.LoadSettings();
+        s.Features.PaneAddressRows = !new FeatureSettings().PaneAddressRows;
+
+        store.SaveSettings(s);
+
+        Assert.Contains("\"paneAddressRows\"", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        Assert.Equal(s.Features.PaneAddressRows, store.LoadSettings().Features.PaneAddressRows);
+    }
+
+    [Fact]
+    public void PaneAddressRows_MissingKey_FallsBackToTheDefault()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(Path.Combine(Dir, "settings.json"), "{ \"features\": { \"statusBar\": false } }");
+
+        var s = NewStore().LoadSettings();
+
+        Assert.Equal(new FeatureSettings().PaneAddressRows, s.Features.PaneAddressRows);
     }
 
     [Fact]
@@ -633,5 +690,17 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(new[] { "Ctrl+X" }, km.Bindings[CommandIds.ListCut]);
         Assert.Equal(new[] { "Ctrl+V" }, km.Bindings[CommandIds.ListPaste]);
         Assert.Equal(CommandIds.ListRename, km.CommandFor("Ctrl+R"));
+    }
+
+    [Fact]
+    public void LoadKeymap_ListDeleteWrittenAsDeleteOnly_GainsCtrlD()
+    {
+        // 0.6.2 より前の版の「keymap.json を開く」が書いた形 (その時の既定のまま)
+        WriteKeymapFile("{\"bindings\":{\"list.delete\":[\"Delete\"]}}");
+
+        var km = NewStore().LoadKeymap();
+
+        Assert.Equal(CommandIds.ListDelete, km.CommandFor("Ctrl+D"));
+        Assert.Equal(CommandIds.ListDelete, km.CommandFor("Delete"));
     }
 }

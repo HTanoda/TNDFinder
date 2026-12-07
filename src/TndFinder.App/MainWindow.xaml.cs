@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // 窓の中の重ね層 (「＋」と「他 N ▾」の一覧。feedback-3 H10)。TabStrip / BreadcrumbBar が OverlayHost.Find で引く
         OverlayHost.SetHost(this, OverlayLayer);
+        UpdateTopBreadcrumbEnabled();
         ApplyTitleBarMode(settings.Appearance.CustomTitleBar);
         // 表示を残す親タブの数 (tabs.keptGroups、feedback-2 H02)。最初のペインの組を作る前 (DataContext の前) に 1 回だけ入れる。次の起動から反映
         PaneGrid.MaxSets = settings.Tabs.KeptGroups;
@@ -52,7 +53,9 @@ public partial class MainWindow : Window
         _treeWidthTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => SaveTreeWidth(), Dispatcher);
         _treeWidthTimer.Stop();
         main.Tree.ToggleRequested += (_, _) => ToggleTree();
+        main.SidePaneCheckRequested += OnSidePaneCheckRequested;
         main.Tree.SettingsChanged += (_, _) => SaveSettings();
+        main.PaneGestureInProgress = PaneGestureInProgress;
         // 隠し項目の表示の切り替え (右クリックの「表示」・ツールバー・コマンド。0.2.4 K05)
         main.SettingsSaveRequested += (_, _) => SaveSettings();
         ApplyTreeSettings();
@@ -61,6 +64,38 @@ public partial class MainWindow : Window
         RestoreWindowBounds();
         SourceInitialized += OnSourceInitializedHookDevices;
         Closing += OnClosing;
+    }
+
+    /// <summary>
+    /// タブのドラッグ・ペインのドラッグ・矩形選択・名前の変更の途中か (ペインの入れ替えを断る判定。<see cref="MainViewModel.PaneGestureInProgress"/> につなぐ)。
+    /// 印を立てて下ろす作りにせず、そのとき表示を読む (下ろし忘れで入れ替えが断られ続けないように)。
+    /// </summary>
+    private bool PaneGestureInProgress() =>
+        Visuals<TabStrip>(PaneGrid).Any(s => s.IsDragging || s.IsPaneDragging)
+        || Visuals<FileListView>(PaneGrid).Any(l => l.IsMarqueeActive || l.IsRenameActive);
+
+    /// <summary>
+    /// 見えている要素の中の <typeparamref name="T"/> (見つけた物の中へは下りない)。背後に残した親タブの表示 (畳まれた入れ物) と、一覧の行はなめない。
+    /// </summary>
+    private static IEnumerable<T> Visuals<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is UIElement { IsVisible: false })
+            {
+                continue;
+            }
+            if (child is T t)
+            {
+                yield return t;
+                continue;
+            }
+            foreach (var d in Visuals<T>(child))
+            {
+                yield return d;
+            }
+        }
     }
 
     // 窓の地 (feedback-1 Task 9): 帯 (ThemeService.BaseKey) を不透明の色で塗るので、Task 20d の「ライトで Mica が当たっていれば
@@ -487,12 +522,37 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _treeWidthTimer;
 
-    private bool TreeShown => _settings.Tree.Visible && _settings.Features.Tree;
+    private bool TreeShown => _main.SidePaneShown;
+
+    /// <summary>
+    /// 親タブが確定した (<see cref="MainViewModel.SidePaneCheckRequested"/>。アクティブなペインの知らせより前): 答えと今の見た目が違うときだけ当てる
+    /// (同じなら幅を当て直さない。保存待ちの幅を古い値に戻さないため)。出している → 隠す では、幅の保存待ちを止めて、幅が変わっていれば保存を頼む (設計書 5.3)。
+    /// </summary>
+    private void OnSidePaneCheckRequested(object? sender, EventArgs e)
+    {
+        var visible = SidePane.Visibility == Visibility.Visible;
+        if (TreeShown == visible)
+        {
+            return;
+        }
+        if (!visible)
+        {
+            ApplyTreeSettings();
+            return;
+        }
+        _treeWidthTimer.Stop();
+        var width = _settings.Tree.Width;
+        ApplyTreeSettings();
+        if (_settings.Tree.Width != width)
+        {
+            _main.RequestSettingsSave();
+        }
+    }
 
     private bool _applyingSideMode;
 
     /// <summary>
-    /// Tree.Visible と Features.Tree に合わせて左ペインを出す・隠し、Tree.SideMode に合わせて中身 (ツリー / お気に入り) と
+    /// 左ペインの答え (<see cref="MainViewModel.SidePaneShown"/>) に合わせて左ペインを出す・隠し、Tree.SideMode に合わせて中身 (ツリー / お気に入り) と
     /// 切り替えの印を合わせる (設定画面からも呼ぶ)。隠す前の幅は Tree.Width に控える。ツリーは出ているときだけ
     /// ドライブを読み、追従する (<see cref="TreeViewModel.IsShown"/>)。
     /// </summary>
@@ -568,7 +628,7 @@ public partial class MainWindow : Window
         FolderTreeView.ApplyDensity(_settings.List.Density);
     }
 
-    /// <summary>view.toggleTree (Ctrl+B): 表示を切り替えて Tree.Visible を保存する。Features.Tree が false なら何もしない。</summary>
+    /// <summary>view.toggleTree (Ctrl+B): 表示を切り替えて (書く所は <see cref="MainViewModel.ToggleSidePaneVisible"/>) 保存する。Features.Tree が false なら何もしない。</summary>
     internal void ToggleTree()
     {
         if (!_settings.Features.Tree)
@@ -580,14 +640,18 @@ public partial class MainWindow : Window
             _settings.Tree.Width = (int)Math.Round(TreeColumn.ActualWidth);
         }
         _treeWidthTimer.Stop();
-        _settings.Tree.Visible = !_settings.Tree.Visible;
+        _main.ToggleSidePaneVisible();
+        // 親タブごとがオンのときは、ToggleSidePaneVisible の中の知らせ (SidePaneCheckRequested) が先に当てるので、下の ApplyTreeSettings は 2 回目になる (結果は同じ)。
         ApplyTreeSettings();
         _main.RequestSettingsSave();
         _main.Toolbar.Refresh();
     }
 
     /// <summary>区切りのドラッグを終えたら、400 ms 待ってから幅を保存する (続けて動かしても書き込みは 1 回)。</summary>
-    private void OnTreeSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    private void OnTreeSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => TreeSplitterDragCompleted();
+
+    /// <summary>区切りのドラッグの終わりの処理 (確認用ハーネスの side-per-group も、ここを呼ぶ)。</summary>
+    internal void TreeSplitterDragCompleted()
     {
         _treeWidthTimer.Stop();
         _treeWidthTimer.Start();
@@ -952,13 +1016,48 @@ public partial class MainWindow : Window
     /// </summary>
     private void ReturnPaletteFocus(OverlayCloseReason? reason)
     {
-        if (_paletteView is not { } view || ComponentDispatcher.IsThreadModal || _main.ActivePane is not { } pane
-            || KeyBindingService.FindVisual<Views.PaneView>(PaneGrid, v => ReferenceEquals(v.DataContext, pane) && v.IsVisible) is not { } paneView)
+        if (_paletteView is not { } view || ComponentDispatcher.IsThreadModal || ActivePaneView() is not { } paneView)
         {
             return;
         }
         OverlayLayer.ReturnFocus(RootGrid, view, reason, () => paneView.FileList.FocusForActivation(null), () => paneView.FileList.FocusForActivation(this));
     }
+
+    /// <summary>アクティブなペインの、見えている表示 (無ければ null)。</summary>
+    private Views.PaneView? ActivePaneView() =>
+        _main.ActivePane is { } pane ? KeyBindingService.FindVisual<Views.PaneView>(PaneGrid, v => ReferenceEquals(v.DataContext, pane) && v.IsVisible) : null;
+
+    // ---- 窓の上のアドレスの行 (R09、設計書 2026-12-03 の 5.1・5.2・5.6) ----
+
+    /// <summary>上の行の幅が狭いと、絞り込みの欄を短くする (ペインの行と同じ決まり・同じ数)。</summary>
+    private void OnTopAddressGridSizeChanged(object sender, SizeChangedEventArgs e) =>
+        TopFilter.IsNarrow = e.NewSize.Width < Views.PaneView.FilterNarrowBelow;
+
+    private void OnTopBreadcrumbDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        UpdateTopBreadcrumbEnabled();
+        // 相手が替わった: 前のタブのために離しを待っていたフォーカスの戻しを捨てる (上の行は隠れないので、重ね層の「隠れたら捨てる」が効かない)
+        OverlayLayer.DropReturnFocusFor(TopBreadcrumb);
+    }
+
+    /// <summary>相手 (アクティブなタブ) が無い間は、上の行のボタンを押せなくする (行は消さない。高さも変えない)。</summary>
+    private void UpdateTopBreadcrumbEnabled() => TopBreadcrumb.IsEnabled = TopBreadcrumb.DataContext is not null;
+
+    // 上の行はペインの外なので、一覧へ戻す頼みは、窓がアクティブなペインの見えている表示へ渡す (今のペインの行と同じ戻し方)
+    private void OnTopFocusListRequested(object? sender, EventArgs e) => ActivePaneView()?.FocusListFromAddressRow();
+
+    /// <summary>遅れて走る戻しは、走る直前に、頼まれた時のアクティブなペインとタブのままかを確かめる (古い相手へ送らない。設計書 2026-12-03 の 5.2)。</summary>
+    private void OnTopFocusListActivationRequested(object? sender, EventArgs e)
+    {
+        if (_main.ActivePane is not { } pane || ActivePaneView() is not { } view)
+        {
+            return;
+        }
+        var tab = pane.ActiveTab;
+        view.FocusListAfterOverlayClose(() => ReferenceEquals(_main.ActivePane, pane) && ReferenceEquals(pane.ActiveTab, tab));
+    }
+
+    private void OnTopFocusListLogicalRequested(object? sender, EventArgs e) => ActivePaneView()?.FocusListLogical();
 
     private void OnPaneLayoutChanged(object? sender, PaneLayout layout)
     {

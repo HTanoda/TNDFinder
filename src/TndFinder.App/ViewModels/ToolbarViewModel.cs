@@ -194,7 +194,7 @@ public sealed class ToolbarViewModel
                 _ => item.CommandId is { } id && _main.Commands.CanRun(id, ctx),
             };
         }
-        Item(CommandIds.ViewToggleTree).IsChecked = _main.Settings.Tree.Visible && _main.Settings.Features.Tree;
+        Item(CommandIds.ViewToggleTree).IsChecked = _main.SidePaneShown;
         Item(CommandIds.ViewSpotlight).IsChecked = _main.IsSpotlight;
         var keymap = Keymap?.Invoke() ?? TndFinder.Core.Settings.Keymap.Default;
         string WithKey(string id, string name) => keymap.FirstGesture(id) is { } g ? $"{name} ({Services.CommandDescriptions.GestureText(g)})" : name;

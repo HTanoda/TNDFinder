@@ -1136,6 +1136,60 @@ public class WorkspaceServiceTests
     }
 
     [Fact]
+    public void SetSideVisible_NewValue_WritesAndRaisesOnce()
+    {
+        var g = Group(SplitKind.Single, Pane(Tab(@"C:\a")));
+        var svc = Make(g);
+
+        svc.SetSideVisible(g, false);
+
+        Assert.False(g.SideVisible);
+        Assert.Equal(1, _changed);
+    }
+
+    [Fact]
+    public void SetSideVisible_SameValue_NoRaise()
+    {
+        var g = Group(SplitKind.Single, Pane(Tab(@"C:\a")));
+        var svc = Make(g);
+
+        svc.SetSideVisible(g, null);
+        Assert.Equal(0, _changed);
+
+        svc.SetSideVisible(g, false);
+        _changed = 0;
+        svc.SetSideVisible(g, false);
+
+        Assert.Equal(0, _changed);
+    }
+
+    [Fact]
+    public void SetSideVisible_Null_ForgetsTheValue()
+    {
+        var g = Group(SplitKind.Single, Pane(Tab(@"C:\a")));
+        g.SideVisible = true;
+        var svc = Make(g);
+
+        svc.SetSideVisible(g, null);
+
+        Assert.Null(g.SideVisible);
+        Assert.Equal(1, _changed);
+    }
+
+    [Fact]
+    public void AddGroup_SideVisibleIsNull()
+    {
+        // 見張り: 今の親タブが false を覚えていても、新しい親タブは覚えていない
+        var first = Group(SplitKind.Single, Pane(Tab(@"C:\a")));
+        first.SideVisible = false;
+        var svc = Make(first);
+
+        var added = svc.AddGroup("作業");
+
+        Assert.Null(added.SideVisible);
+    }
+
+    [Fact]
     public void RemoveGroup_LastGroup_Throws()
     {
         var only = Group(SplitKind.Single, Pane(Tab(@"C:\a")));

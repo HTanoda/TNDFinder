@@ -128,7 +128,7 @@ public sealed class SingleInstance : IDisposable
         }
         foreach (var raw in args)
         {
-            var s = (raw ?? "").Trim().Trim('"').Trim();
+            var s = PathNormalizer.TrimPath(PathNormalizer.TrimPath(raw).Trim('"'));
             if (s.Length == 0 || s[0] is '-' || s.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
             {
                 continue;

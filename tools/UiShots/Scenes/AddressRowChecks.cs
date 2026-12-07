@@ -36,8 +36,11 @@ internal static class AddressRowChecks
         var opened = new List<TndFinder.Core.Model.TabModel>();
         PaneView? view = null;
         var savedFilterBar = main.Settings.Features.FilterBar;
+        var savedPaneRows = main.Settings.Features.PaneAddressRows;
         try
         {
+            // ペインの行そのものを見る場面 (R09 の既定はオフ。設計書 2026-12-03 の 7.2 の 3): 設定オンで走らせ、終わりに戻す
+            AddressRows.SetPaneRows(main, context.Window, true);
             service.ActivateGroup(group2.Model);
             Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
             Ui.WaitFor(300);
@@ -48,9 +51,10 @@ internal static class AddressRowChecks
             var list = pane.ActiveTab!.List!;
             list.FilterText = c.FilterText;
             main.Settings.Features.FilterBar = c.FilterOn;
-            var bar = (BreadcrumbBar)view.FindName("Breadcrumb")!;
-            var filter = (FilterField)view.FindName("Filter")!;
-            var row = (FrameworkElement)view.FindName("AddressRow")!;
+            // ペインの中の行そのもの (R09。窓の上の行は top-address-row が見る)
+            var bar = AddressRows.PaneBar(view);
+            var filter = AddressRows.PaneFilter(view);
+            var row = AddressRows.PaneRow(view);
             filter.ApplyDisplaySettings();
             Ui.WaitFor(400);
             Isolation.Check(Math.Abs(view.ActualWidth - c.PaneWidth) < 0.01, $"{scene}: ペインの幅 {c.PaneWidth} ({view.ActualWidth:0.##})");
@@ -72,7 +76,8 @@ internal static class AddressRowChecks
             }
             if (c.Interaction)
             {
-                CheckInteraction(context, scene, main, pane, view, filter, opened);
+                CheckInteraction(context, scene, main, pane, filter);
+                CheckPaneFilterFollows(context, scene, main, pane, filter, opened);
             }
 
             context.Shoot();
@@ -103,6 +108,7 @@ internal static class AddressRowChecks
             {
                 f.ApplyDisplaySettings();
             }
+            AddressRows.SetPaneRows(main, context.Window, savedPaneRows);
             service.ActivateGroup(group1.Model);
             Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
             Ui.WaitFor(300);
@@ -115,11 +121,12 @@ internal static class AddressRowChecks
     /// </summary>
     private static void ShootEdit(SceneContext context, string scene, PaneViewModel pane, BreadcrumbBar bar, FrameworkElement row, FrameworkElement root)
     {
-        var vm = pane.ActiveTab!.Breadcrumb;
+        // ペインの中の行の ViewModel (R09)
+        var vm = AddressRows.PaneVm(pane.ActiveTab!);
         var area = (Border)bar.FindName("AddressArea")!;
         var frame = (Border)bar.FindName("EditFrame")!;
         var host = (FrameworkElement)bar.FindName("CrumbHost")!;
-        vm.EditText = pane.ActiveTab.Model.IntendedPath ?? "";
+        vm.EditText = pane.ActiveTab!.Model.IntendedPath ?? "";
         vm.IsEditing = true;
         Ui.WaitFor(200);
         try
@@ -430,72 +437,35 @@ internal static class AddressRowChecks
     }
 
     /// <summary>
-    /// タブの切り替えで欄の文字が替わる / list.filter でフォーカスと全選択 / 古いタブの通知で動かない / 消去の × / Esc (文字があれば消す、無ければ一覧へ戻る)。
+    /// list.filter (Ctrl+E) の頼みをペインの行の欄が受けない / 消去の × / Esc (文字があれば消す、無ければ一覧へ戻る)。
     /// </summary>
-    private static void CheckInteraction(SceneContext context, string scene, MainViewModel main, PaneViewModel pane, PaneView view, FilterField filter,
-        List<TndFinder.Core.Model.TabModel> opened)
+    private static void CheckInteraction(SceneContext context, string scene, MainViewModel main, PaneViewModel pane, FilterField filter)
     {
         // 本物のキーボード フォーカスは使わない: 画面外の窓の欄に Focus() すると窓が前面になり、利用者の入力先を奪う (この確認の最初の版で起きた)。
         // 窓の中の欄は、フォーカスを入れる処理を「論理フォーカスだけ」に差し替える (FilterField.FocusBoxOverride)。
         // キー・× の確認は、窓に入っていない FilterField (同じ一覧につなぐ) で行う: 窓に入っていない要素には Focus() が届かず、
         // 一覧へ戻す先 (PaneView → FileListView.FocusList の本物のフォーカス) にも繋がらない
-        var box = filter.Box;
+        // R09: Ctrl+E の行き先 (窓の上の行の欄) と、タブの切り替えに付いて行くことは、top-address-row の主張 5 へ移した。ここは、ペインの行の欄が
+        // Ctrl+E の頼みを受けないことだけを見る。上の行の欄も同じ一覧の頼みを受けるので、本物のフォーカスを入れないように差し込み口で数えるだけにする
         var tabA = pane.ActiveTab!;
         var listA = tabA.List!;
         var textA = listA.FilterText;
         var focusCalls = 0;
+        var topCalls = 0;
+        var top = AddressRows.TopFilter(context.Window);
         filter.FocusBoxOverride = _ => focusCalls++;
+        top.FocusBoxOverride = _ => topCalls++;
         var keyboardBefore = Keyboard.FocusedElement;
         try
         {
-            // ---- list.filter: フォーカスと全選択 ----
             var ctx = main.ContextForActive();
             Isolation.Check(main.Commands.CanRun(CommandIds.ListFilter, ctx), $"{scene}: list.filter が実行できる");
             main.Commands.Run(CommandIds.ListFilter, ctx);
             Ui.Pump();
-            Isolation.Check(focusCalls == 1, $"{scene}: list.filter で絞り込み欄にフォーカスを入れる処理が 1 回呼ばれる (呼び出し {focusCalls} 回)");
-            Isolation.Check(box.SelectionLength == box.Text.Length && box.Text == textA, $"{scene}: list.filter で全選択 ({box.SelectionStart}, {box.SelectionLength} / {box.Text.Length})");
+            Isolation.Check(focusCalls == 0, $"{scene}: list.filter (Ctrl+E) の頼みを、ペインの行の絞り込み欄は受けない (呼び出し {focusCalls} 回。上の行の欄 {topCalls} 回)");
             if (!Isolation.CheckOffScreen(context.Window, $"{scene}: list.filter のあと") || !ReferenceEquals(Keyboard.FocusedElement, keyboardBefore))
             {
                 Isolation.Check(false, $"{scene}: list.filter のあとキーボード フォーカスが動いた (前 {keyboardBefore?.GetType().Name ?? "null"}、後 {Keyboard.FocusedElement?.GetType().Name ?? "null"})");
-                return;
-            }
-
-            // ---- タブの切り替え ----
-            var service = main.Service;
-            var second = service.OpenTab(pane.Model, context.Fixture.Documents, activate: false);
-            opened.Add(second);
-            service.ActivateTab(second);
-            Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
-            Ui.WaitFor(300);
-            var tabB = VmOf(pane, second);
-            var listB = tabB.List!;
-            Isolation.Check(ReferenceEquals(filter.DataContext, listB) && box.Text == listB.FilterText,
-                $"{scene}: 別のタブに替えると欄はそのタブの一覧につながる (文字「{box.Text}」)");
-            listB.FilterText = "ab";
-            Ui.Pump();
-            service.ActivateTab(tabA.Model);
-            Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
-            Ui.WaitFor(200);
-            Isolation.Check(ReferenceEquals(filter.DataContext, listA) && box.Text == textA && box.Text != "ab",
-                $"{scene}: 元のタブへ戻すと欄の文字が元のタブのものに替わる (「ab」→「{box.Text}」、期待「{textA}」)");
-            service.ActivateTab(second);
-            Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
-            Ui.WaitFor(200);
-            Isolation.Check(ReferenceEquals(filter.DataContext, listB) && box.Text == "ab", $"{scene}: またタブ B にすると「ab」に替わる (「{box.Text}」)");
-            // 前のタブの一覧の通知には反応しない (つなぎ替えで外してある)、いまのタブの一覧の通知には全選択で応える
-            box.Select(0, 0);
-            var before = focusCalls;
-            listA.FocusFilter();
-            Isolation.Check(box.SelectionLength == 0 && focusCalls == before, $"{scene}: 前のタブの一覧の FocusFilterRequested には反応しない (選択 {box.SelectionLength}、呼び出し {focusCalls - before} 回)");
-            listB.FocusFilter();
-            Isolation.Check(box.SelectionLength == 2 && focusCalls == before + 1, $"{scene}: いまのタブの一覧の FocusFilterRequested には全選択で応える (選択 {box.SelectionLength}、呼び出し {focusCalls - before} 回)");
-            listB.FilterText = "";
-            service.ActivateTab(tabA.Model);
-            Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
-            Ui.WaitFor(200);
-            if (!Isolation.CheckOffScreen(context.Window, $"{scene}: タブの切り替えのあと"))
-            {
                 return;
             }
             CheckSoloKeys(scene, context, listA);
@@ -503,9 +473,32 @@ internal static class AddressRowChecks
         finally
         {
             filter.FocusBoxOverride = null;
+            top.FocusBoxOverride = null;
             listA.FilterText = textA;
             Ui.Pump();
         }
+    }
+
+    /// <summary>
+    /// 見張り (R09。上の行の分は top-address-row の主張 5): ペインの中でタブを替えると、ペインの行の絞り込みの欄は、新しいタブの一覧につながる。
+    /// 開いたタブは <paramref name="opened"/> に入れ、呼び出し側の後片付けが閉じる。
+    /// </summary>
+    private static void CheckPaneFilterFollows(SceneContext context, string scene, MainViewModel main, PaneViewModel pane, FilterField filter,
+        List<TndFinder.Core.Model.TabModel> opened)
+    {
+        var service = main.Service;
+        var first = pane.ActiveTab!;
+        var second = service.OpenTab(pane.Model, context.Fixture.Documents, activate: false);
+        opened.Add(second);
+        service.ActivateTab(second);
+        Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
+        Ui.WaitFor(300);
+        var list = VmOf(pane, second).List;
+        Isolation.Check(list is not null && ReferenceEquals(filter.DataContext, list),
+            $"{scene}: ペインの中でタブを替えると、ペインの行の絞り込みの欄は、そのタブの一覧につながる ({(list is not null && ReferenceEquals(filter.DataContext, list))})");
+        service.ActivateTab(first.Model);
+        Ui.WaitUntil(() => Session.VisibleTabsSettled(main), 10_000);
+        Ui.WaitFor(200);
     }
 
     /// <summary>

@@ -40,7 +40,7 @@ public static class WatchPolicy
     {
         ArgumentNullException.ThrowIfNull(driveTypeOf);
         ArgumentNullException.ThrowIfNull(rootStateOf);
-        var s = (path ?? string.Empty).Trim();
+        var s = PathNormalizer.TrimPath(path);
         if (s.StartsWith(@"\\?\", StringComparison.Ordinal) || s.StartsWith(@"\\.\", StringComparison.Ordinal))
         {
             return WatchKind.None;

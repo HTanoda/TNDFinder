@@ -61,9 +61,10 @@ internal sealed class OverlayCommandsScene : IScene
 
         var pane = main.ActiveGroup!.Panes[0];
         var view = ViewOf(window, pane)!;
-        var bar = BarOf(view);
+        // アクティブなタブの「+」の働き: 窓の上の行のボタン・箱・差し込み口と、その ViewModel (R09)
+        var bar = AddressRows.TopBar(window);
         var strip = PaneChecks.StripOf(view);
-        var item = pane.ActiveTab!.Breadcrumb.NewItem;
+        var item = AddressRows.TopVm(pane.ActiveTab!).NewItem;
         var barRequests = new List<string>();
         bar.NewItemFocusOverride = _ => { };
         bar.FocusListRequestOverride = () => barRequests.Add("list");

@@ -16,6 +16,7 @@ using TndFinder.Core.Logging;
 using TndFinder.Core.Model;
 using TndFinder.Core.Network;
 using TndFinder.Core.Paths;
+using TndFinder.Core.Startup;
 using TndFinder.Core.Undo;
 using TndFinder.Core.Workspaces;
 using TndFinder.Shell;
@@ -65,6 +66,9 @@ public sealed partial class FileListViewModel : ObservableObject
     private string? _viewPath;
     private bool _suppressRebuild;
     private PendingSelect? _pendingSelect;
+    // 選択の持ち主 (R08。設計書 2026-12-03 の 5.5): 出した順の番号と、最後に _pendingSelect を書いた操作の番号。UI スレッドだけが触る
+    private long _selectTicket;
+    private long _selectWrittenBy;
     private NewItemWatch? _newItemWatch;
     private bool _pasteRunning;
     private string? _openBanner;
@@ -1423,6 +1427,33 @@ public sealed partial class FileListViewModel : ObservableObject
     public void CancelRename(FileItemViewModel item) => item.IsEditing = false;
 
     /// <summary>
+    /// 名前の変更の欄の Tab / Shift+Tab (0.8.1 の試用の V02。エクスプローラーと同じ): 確定して、表示の順で次 (前) の項目の名前の変更に入る。
+    /// 確定した名前の変更が終わったあとの「その項目を選ぶ」は捨てる (選択と名前の変更は次の項目へ移る。あとから出した操作として選択の持ち主になる。
+    /// <see cref="SetPendingSelect"/>)。次 (前) が無い・名前を変えられない項目なら、確定だけで null。戻り値 = 名前の変更に入った項目。
+    /// </summary>
+    public FileItemViewModel? CommitRenameAndMove(FileItemViewModel item, bool backward)
+    {
+        var rows = Rows.OfType<FileItemViewModel>().ToList();
+        var at = rows.IndexOf(item);
+        var next = at < 0 ? null : rows.ElementAtOrDefault(backward ? at - 1 : at + 1);
+        _ = CommitRenameAsync(item);
+        if (next is null)
+        {
+            return null;
+        }
+        BeginRename(next);
+        if (!next.IsEditing)
+        {
+            // 次へ入れなかった (名前を変えられない項目): 確定だけ。確定のあとの「選ぶ」は、今までどおり (外部の点検 (V01〜V03) の 1)
+            return null;
+        }
+        // 選択と名前の変更は次の項目へ移った: 控えてある「選ぶ」(ほかの操作の分、同期で終わった確定の分) と、これより前に出した操作があとで書く「選ぶ」を捨てる
+        _selectWrittenBy = ++_selectTicket;
+        _pendingSelect = null;
+        return next;
+    }
+
+    /// <summary>
     /// 名前の変更中の項目が、読み直しで一覧から消えた (ほかの人・ほかのプログラムが削除・改名した。見張りの読み直しで起こる)。
     /// 編集は取りやめる (確定しない: 何も改名しない)。編集の欄は一覧の差し替えで捨てられ、フォーカスを失っても確定は走らない。
     /// 残っている項目の編集はそのまま (欄へのフォーカスは View が <see cref="ItemsApplied"/> で戻す)。
@@ -1518,17 +1549,20 @@ public sealed partial class FileListViewModel : ObservableObject
         {
             // 出した時点の表示の世代 (F3: 終わる前に別のフォルダーへ移ったら、戻ってきた結果で移った先の行を選ばない)
             var generation = _viewGeneration;
+            var ticket = ++_selectTicket;
             // シェルへ渡したか (呼び出しそのものが投げた = 渡す前。最後の直しの X1)
             var handed = false;
             try
             {
-                var renaming = ops.RenameReportingAsync(item.ParsingName, newName);
+                // 帳簿で、関わりの在る前の操作 (削除中のフォルダーなど) を待つときだけ知らせる: 黙って待たせない (R08。受け口は UI スレッドへ投げられる)
+                var renaming = ops.RenameReportingAsync(item.ParsingName, newName,
+                    onWaiting: () => _main.StatusBar.ShowTransient(RenameWaitingStatus, 5));
                 handed = true;
                 var renamed = await renaming.ConfigureAwait(true);
                 record = UndoService.ForRename(renamed, newName);
                 if (renamed.Path is { } result)
                 {
-                    _pendingSelect = new PendingSelect(result, Rename: false, generation);
+                    SetPendingSelect(ticket, new PendingSelect(result, Rename: false, generation));
                 }
                 else if (renamed.Failure == ShellFailure.BeforeShell)
                 {
@@ -1559,6 +1593,20 @@ public sealed partial class FileListViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 終わった操作の「選ぶ・名前の変更に入る」を置く。並べて走った操作が出した順と逆に終わっても、あとから出した操作
+    /// (<paramref name="ticket"/> の大きい方) が既に書いていたら、書かない (R08。設計書 2026-12-03 の 5.5)。
+    /// </summary>
+    private void SetPendingSelect(long ticket, PendingSelect select)
+    {
+        if (ticket < _selectWrittenBy)
+        {
+            return;
+        }
+        _selectWrittenBy = ticket;
+        _pendingSelect = select;
+    }
+
     /// <summary>日付付きの新しいフォルダー (Ctrl+Shift+D)。日付の頭は押した時点の時計で求める (前もって覚えない。0.6.0 設計 5.1)。</summary>
     public Task NewDatedFolderAsync() =>
         NewFolderAsync(DatedFolderName.Prefix(_main.Settings.List.DatedFolderPrefix, _services.Clock.UtcNow.ToLocalTime().DateTime));
@@ -1576,6 +1624,7 @@ public sealed partial class FileListViewModel : ObservableObject
         }
         var folderName = name ?? NewFolderName;
         var generation = _viewGeneration;
+        var ticket = ++_selectTicket;
         // 「元に戻す」の席 (0.3.0 Task 9): 最初の await の前に取り、finally で 1 回だけ埋めるか捨てる
         var undo = _services.UndoService;
         var slot = undo.Begin();
@@ -1587,13 +1636,14 @@ public sealed partial class FileListViewModel : ObservableObject
             try
             {
                 // 「+」と同じ CreateAsync (シェルの操作は NewFolderAsync と同じ。確認用ハーネスの差し込み口 CreateOverrideForHarness を通るように)
-                var creating = ops.CreateAsync(FolderParsingName!, folderName, folder: true);
+                var creating = ops.CreateAsync(FolderParsingName!, folderName, folder: true,
+                    onWaiting: () => _main.StatusBar.ShowTransient(CreateWaitingStatus, 5));
                 handed = true;
                 var result = await creating.ConfigureAwait(true);
                 record = UndoService.ForCreate(result, folderName, folder: true);
                 if (result is { Outcome: ShellOpOutcome.Done, Path: { } path })
                 {
-                    _pendingSelect = new PendingSelect(path, Rename: true, generation, RenamePrefix: name);
+                    SetPendingSelect(ticket, new PendingSelect(path, Rename: true, generation, RenamePrefix: name));
                 }
             }
             catch (Exception ex)
@@ -1625,6 +1675,7 @@ public sealed partial class FileListViewModel : ObservableObject
         }
         var outcome = ShellOpOutcome.Failed;
         var generation = _viewGeneration;
+        var ticket = ++_selectTicket;
         // 「元に戻す」の席 (0.3.0 Task 9): 最初の await の前に取り、finally で 1 回だけ埋めるか捨てる
         var undo = _services.UndoService;
         var slot = undo.Begin();
@@ -1635,14 +1686,15 @@ public sealed partial class FileListViewModel : ObservableObject
             var handed = false;
             try
             {
-                var creating = ops.CreateAsync(FolderParsingName!, name, folder);
+                var creating = ops.CreateAsync(FolderParsingName!, name, folder,
+                    onWaiting: () => _main.StatusBar.ShowTransient(CreateWaitingStatus, 5));
                 handed = true;
                 var result = await creating.ConfigureAwait(true);
                 outcome = result.Outcome;
                 record = UndoService.ForCreate(result, name, folder);
                 if (result is { Outcome: ShellOpOutcome.Done, Path: { } path })
                 {
-                    _pendingSelect = new PendingSelect(path, Rename: false, generation);
+                    SetPendingSelect(ticket, new PendingSelect(path, Rename: false, generation));
                 }
             }
             catch (Exception ex)
@@ -1799,16 +1851,13 @@ public sealed partial class FileListViewModel : ObservableObject
         // 表示した文言どおりのフラグ: 「ごみ箱へ移動」と出したときだけ、送れなかった項目にシェルの警告を出す (final F1。
         // 「完全に削除」と出したあとに警告を足すと、ネットワーク ドライブで確認が 2 つになる)
         ShellDeleteResult? result = null;
-        if (ops.WorkerBusy)
-        {
-            // 作業用スレッドがほかの仕事 (コピー・名前の変更など) でふさがっていて、この削除は後ろで待つ (最終レビュー B の FB2)
-            _main.StatusBar.ShowTransient(DeleteWaitingStatus, 5);
-        }
         // シェルへ渡したか (呼び出しそのものが投げた = 渡す前。最後の直しの X1)
         var handed = false;
         try
         {
-            var deleting = ops.DeleteCheckedAsync(paths, seen, permanent, warnIfNotRecycled: recyclable);
+            // 帳簿で、関わりの在る前の操作 (前の削除など) を待つときだけ知らせる (R08。受け口は UI スレッドへ投げられる)
+            var deleting = ops.DeleteCheckedAsync(paths, seen, permanent, warnIfNotRecycled: recyclable,
+                onWaiting: () => _main.StatusBar.ShowTransient(DeleteWaitingStatus, 5));
             handed = true;
             result = await deleting.ConfigureAwait(true);
         }
@@ -1876,6 +1925,11 @@ public sealed partial class FileListViewModel : ObservableObject
 
     /// <summary>承認した削除が、作業用スレッドの前の仕事を待つときの、ステータスバーの 1 行 (最終レビュー B の FB2)。</summary>
     internal const string DeleteWaitingStatus = "前の操作が終わってから削除します";
+
+    /// <summary>名前の変更・新しいフォルダー / ファイルが、作業用スレッドの前の仕事を待つときの、ステータスバーの 1 行 (R08)。</summary>
+    internal const string RenameWaitingStatus = "前の操作が終わってから名前を変更します";
+
+    internal const string CreateWaitingStatus = "前の操作が終わってから作成します";
 
     /// <summary>削除・名前の変更が想定外の型の例外で抜けたときの知らせ (修正 T6。起きたかどうかは言わない)。</summary>
     internal const string DeleteFailedNotice = "削除できませんでした。詳細はログ (logs/app-YYYYMMDD.log) を確認してください";
@@ -2394,7 +2448,28 @@ public sealed partial class FileListViewModel : ObservableObject
         moves.Started(request, harness);
         try
         {
-            result = await RunTransferAsync(request).ConfigureAwait(true);
+            // 帳簿に、待たせる側としてだけ載せる (R08。設計書 5.6): あとから出した、関わりの在る削除・名前の変更・新規作成が、転送の終わりまで待つ。
+            // 載せるその時の帳簿を読む (確認用ハーネスの差し替えの間は、その場面の帳簿)。Ready は待たない。外すのは転送のタスクの終わり (UI スレッドへ戻らない)
+            var touches = new List<FileOpTouch>(request.Sources.Count * 2);
+            foreach (var source in request.Sources)
+            {
+                var touch = FileOpTouch.Of(source);
+                touches.Add(touch);
+                touches.Add(new FileOpTouch(request.Destination, touch.Name, Created: true));
+            }
+            var entry = _services.FileOpGate.Enter(FileOpKind.Move, touches);
+            Task<TransferResult> transfer;
+            try
+            {
+                transfer = RunTransferAsync(request);
+            }
+            catch
+            {
+                entry.Dispose();
+                throw;
+            }
+            _ = transfer.ContinueWith(_ => entry.Dispose(), TaskScheduler.Default);
+            result = await transfer.ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {

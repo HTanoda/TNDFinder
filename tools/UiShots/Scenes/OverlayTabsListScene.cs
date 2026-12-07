@@ -192,8 +192,8 @@ internal sealed class OverlayTabsListScene : IScene
         Ui.WaitFor(300);
         requests = setup.FocusRequests;
 
-        // 別の小窓 (同じペインの「＋」) を開く: 一覧は差し替えで閉じる (フォーカスを動かさない)
-        var bar = BarOf(ViewOf(context, setup.Pane));
+        // 別の小窓 (同じペインの今のタブの「＋」。窓の上の行の物。R09) を開く: 一覧は差し替えで閉じる (フォーカスを動かさない)
+        var bar = AddressRows.TopBar(context.Window);
         var nameFocus = new List<TextBox>();
         var barRequests = 0;
         bar.NewItemFocusOverride = nameFocus.Add;

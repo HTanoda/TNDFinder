@@ -30,9 +30,10 @@ internal sealed class OverlayNewItemScene : IScene
         var root = Root(context);
         var host = Host(window);
         var pane = context.Main.ActiveGroup!.Panes[0];
-        var bar = BarOf(ViewOf(context, pane));
+        // アクティブなタブの「+」の働き: 窓の上の行のボタン・箱・差し込み口と、その ViewModel (R09)
+        var bar = AddressRows.TopBar(window);
         var newButton = (Button)bar.FindName("NewButton")!;
-        var item = pane.ActiveTab!.Breadcrumb.NewItem;
+        var item = AddressRows.TopVm(pane.ActiveTab!).NewItem;
         var content = bar.NewItemContent;
         var nameFocus = new List<TextBox>();
         var requests = 0;

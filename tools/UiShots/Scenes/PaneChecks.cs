@@ -153,7 +153,9 @@ internal static class PaneChecks
             : TabRoots(strip);
         var bad = roots.Where(r => Math.Abs(r.ActualHeight - 26) > 0.01 || r.CornerRadius != new CornerRadius(6)).ToList();
         Isolation.Check(roots.Count > 0 && bad.Count == 0, $"{label}: タブ {roots.Count} 個がどれも高さ 26・角丸 6 (違うもの {bad.Count})");
-        var rects = roots.Select(r => r.TransformToAncestor(strip).TransformBounds(new Rect(r.RenderSize))).ToList();
+        // 位置の決まりは、スクロールする所 (Scroller) の中の物。ペインのつかむ印の列 (R06) はその外なので、原点は Scroller にする
+        var area = Scroller(strip);
+        var rects = roots.Select(r => r.TransformToAncestor(area).TransformBounds(new Rect(r.RenderSize))).ToList();
         var gaps = new List<double>();
         for (var i = 1; i < rects.Count; i++)
         {
@@ -166,19 +168,19 @@ internal static class PaneChecks
         Isolation.Check(gaps.All(g => Math.Abs(g - gap) < 0.01),
             $"{label}: 同じ行のタブの間 {gap} ({string.Join(" ", gaps.Select(g => g.ToString("0.##")).Distinct())})");
         Isolation.Check(Math.Abs(rects[0].Left - 8) < 0.01 && Math.Abs(rects[0].Top - 6) < 0.01,
-            $"{label}: 最初のタブはタブの列の左上から (8, 6) ({rects[0].Left:0.##}, {rects[0].Top:0.##})");
-        var scrollBar = Scroller(strip).ComputedVerticalScrollBarVisibility == Visibility.Visible;
+            $"{label}: 最初のタブはタブの列のスクロールする所の左上から (8, 6) ({rects[0].Left:0.##}, {rects[0].Top:0.##})");
+        var scrollBar = area.ComputedVerticalScrollBarVisibility == Visibility.Visible;
         var rightmost = rects.Where(r => r.Width > 0).Max(r => r.Right);
         if (strip.RowPanel is { IsMoreShown: true })
         {
-            rightmost = Math.Max(rightmost, strip.MoreButton.TransformToAncestor(strip).TransformBounds(new Rect(strip.MoreButton.RenderSize)).Right);
+            rightmost = Math.Max(rightmost, strip.MoreButton.TransformToAncestor(area).TransformBounds(new Rect(strip.MoreButton.RenderSize)).Right);
         }
-        Isolation.Check(scrollBar || rightmost <= strip.ActualWidth - 8 + 0.01,
-            $"{label}: 右端のタブ (と「他 N ▾」) はタブの列の右端から 8 以上内側 (右端 {rightmost:0.##} / 列の幅 {strip.ActualWidth:0.##}{(scrollBar ? "、スクロールバーあり: 見ない" : "")})");
-        if (Scroller(strip).ComputedVerticalScrollBarVisibility != Visibility.Visible)
+        Isolation.Check(scrollBar || rightmost <= area.ActualWidth - 8 + 0.01,
+            $"{label}: 右端のタブ (と「他 N ▾」) はタブの列のスクロールする所の右端から 8 以上内側 (右端 {rightmost:0.##} / スクロールする所の幅 {area.ActualWidth:0.##}{(scrollBar ? "、スクロールバーあり: 見ない" : "")})");
+        if (area.ComputedVerticalScrollBarVisibility != Visibility.Visible)
         {
-            var bottom = strip.ActualHeight - rects.Max(r => r.Bottom);
-            Isolation.Check(Math.Abs(bottom - 4) < 0.01, $"{label}: 最後の行の下からタブの列の下端まで 4 ({bottom:0.##})");
+            var bottom = area.ActualHeight - rects.Max(r => r.Bottom);
+            Isolation.Check(Math.Abs(bottom - 4) < 0.01, $"{label}: 最後の行の下からタブの列のスクロールする所の下端まで 4 ({bottom:0.##})");
         }
     }
 }

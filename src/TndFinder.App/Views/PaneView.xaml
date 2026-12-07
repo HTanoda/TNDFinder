@@ -29,6 +29,10 @@
                     <DataTrigger Binding="{Binding IsActive}" Value="True">
                         <Setter Property="BorderBrush" Value="{DynamicResource Tnd.Accent}" />
                     </DataTrigger>
+                    <!-- R06 drag (design 2026-12-02 6.5): the grabbed pane is dimmed while it is dragged (PaneViewModel.IsSwapDragSource). -->
+                    <DataTrigger Binding="{Binding IsSwapDragSource}" Value="True">
+                        <Setter Property="Opacity" Value="0.55" />
+                    </DataTrigger>
                 </Style.Triggers>
             </Style>
         </Border.Style>
@@ -52,7 +56,11 @@
                                        FocusListRequested="OnTabStripFocusListRequested"
                                        FocusListLogicalRequested="OnFocusListLogicalRequested" />
                     <!-- The address row (ui-refresh Task 6, design 5.7): the breadcrumb bar takes the width, the filter box sits at the right end.
-                         Two DataContexts side by side: the bar binds to the active tab's breadcrumb, the filter box to the active tab's list.
+                         Two DataContexts side by side: the bar binds to the active tab's second breadcrumb (PaneBreadcrumb, R09: the window's top row
+                         has the tab's Breadcrumb, so the two rows never share an edit, suggestions or a new item box), the filter box to the active
+                         tab's list. Ctrl+E goes to the top row's filter box only (AcceptsFocusRequest False here).
+                         The row and both DataContexts are set in one place, PaneView.ApplyDisplaySettings (features.paneAddressRows): when it is off,
+                         the row is collapsed and neither control is bound, so no second breadcrumb is made.
                          A row narrower than FilterNarrowBelow makes the filter box short (PaneView.OnAddressRowSizeChanged). -->
                     <Grid x:Name="AddressRow" DockPanel.Dock="Top" SizeChanged="OnAddressRowSizeChanged">
                         <Grid.ColumnDefinitions>
@@ -60,13 +68,12 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <controls:BreadcrumbBar x:Name="Breadcrumb"
-                                                DataContext="{Binding ActiveTab.Breadcrumb}"
                                                 FocusListRequested="OnBreadcrumbFocusListRequested"
                                                 FocusListActivationRequested="OnTabStripFocusListRequested"
                                                 FocusListLogicalRequested="OnFocusListLogicalRequested" />
                         <controls:FilterField x:Name="Filter"
                                               Grid.Column="1"
-                                              DataContext="{Binding ActiveTab.List}"
+                                              AcceptsFocusRequest="False"
                                               FocusListRequested="OnBreadcrumbFocusListRequested" />
                     </Grid>
                     <!-- ListRow.IsPaneActive: the selected rows look different in an active and an inactive pane (design 5.8). It is the
