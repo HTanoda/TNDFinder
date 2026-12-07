@@ -335,7 +335,8 @@ public sealed class FileOpGateTests
             var waiting = 0;
             b.OnWaiting(() => Interlocked.Increment(ref waiting));
 
-            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref waiting) == 1, Long));
+            // 知らせは 500 ms の待ちのあとにスレッドプールで出る。混んだ CI 機では 2 s に届かなかった (2026-12-07) ので、届くのを待つ上限だけを長くする
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref waiting) == 1, TimeSpan.FromSeconds(10)));
             Assert.False(b.Ready.IsCompleted);
 
             release.Set();
