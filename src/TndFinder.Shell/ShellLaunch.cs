@@ -113,7 +113,13 @@ public static class ShellLaunch
     /// リンクのファイルに書かれた行き先と、作った時の属性だけを読み、行き先へは触らない (届かない共有で待たない。Resolve もしない)。
     /// shortcut: 属性を書いていないリンク (作るツールによる) はフォルダーと分からないので null (今までどおりシェルが開く)。
     /// </summary>
-    public static string? LinkedFolderOf(string path)
+    public static string? LinkedFolderOf(string path) => LinkTargetOf(path) is { IsDirectory: true } target ? target.Path : null;
+
+    /// <summary>
+    /// ショートカット (.lnk) に書かれた行き先の絶対パスと、作った時の属性がフォルダーか。読み方は <see cref="LinkedFolderOf"/> と同じ
+    /// (行き先へは触らない)。.lnk でない・読めない・行き先が絶対パスでない (特別な場所) ときは null。
+    /// </summary>
+    public static (string Path, bool IsDirectory)? LinkTargetOf(string path)
     {
         if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
         {
@@ -127,8 +133,7 @@ public static class ShellLaunch
             var target = new System.Text.StringBuilder(32768);
             link.GetPath(target, target.Capacity, out var data, 0);
             return target.Length > 0 && Path.IsPathFullyQualified(target.ToString())
-                && ((FileAttributes)data.dwFileAttributes).HasFlag(FileAttributes.Directory)
-                ? target.ToString()
+                ? (target.ToString(), ((FileAttributes)data.dwFileAttributes).HasFlag(FileAttributes.Directory))
                 : null;
         }
         catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException)

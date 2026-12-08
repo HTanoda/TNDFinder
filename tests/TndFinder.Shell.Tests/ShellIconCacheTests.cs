@@ -87,6 +87,47 @@ public sealed class ShellIconCacheTests
     }
 
     [Fact]
+    public async Task GetAsync_LinkOffTheFixedDisk_IconFollowsTheTargetKind()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "TndFinderIconLnk-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "行き先のフォルダー"));
+        File.WriteAllText(Path.Combine(dir, "行き先のファイル.txt"), "x");
+        File.WriteAllText(Path.Combine(dir, "行き先の画像.bmp"), "x");
+        var broken = Path.Combine(dir, "壊れた.lnk");
+        File.WriteAllText(broken, "not a link");
+        try
+        {
+            var folderLinkA = ShellLaunchLinkTests.CreateLink(dir, "フォルダーA.lnk", Path.Combine(dir, "行き先のフォルダー"));
+            var folderLinkB = ShellLaunchLinkTests.CreateLink(dir, "フォルダーB.lnk", Path.Combine(dir, "行き先のフォルダー"));
+            var fileLinkA = ShellLaunchLinkTests.CreateLink(dir, "ファイルA.lnk", Path.Combine(dir, "行き先のファイル.txt"));
+            var fileLinkB = ShellLaunchLinkTests.CreateLink(dir, "ファイルB.lnk", Path.Combine(dir, "行き先のファイル.txt"));
+            var imageLink = ShellLaunchLinkTests.CreateLink(dir, "画像.lnk", Path.Combine(dir, "行き先の画像.bmp"));
+            using var cache = new ShellIconCache();
+            cache.LocalFixedDriveCheck = _ => false; // 共有・USB に在る形
+
+            var folderA = await cache.GetAsync(folderLinkA, false, 0x80, CancellationToken.None);
+            var folderB = await cache.GetAsync(folderLinkB, false, 0x80, CancellationToken.None);
+            var fileA = await cache.GetAsync(fileLinkA, false, 0x80, CancellationToken.None);
+            var fileB = await cache.GetAsync(fileLinkB, false, 0x80, CancellationToken.None);
+            var image = await cache.GetAsync(imageLink, false, 0x80, CancellationToken.None);
+            var unreadable = await cache.GetAsync(broken, false, 0x80, CancellationToken.None);
+
+            Assert.Same(folderA, folderB);
+            Assert.Same(fileA, fileB);
+            Assert.NotSame(folderA, fileA);
+            Assert.NotSame(fileA, image);
+            Assert.NotSame(fileA, unreadable);
+            Assert.NotSame(folderA, unreadable);
+            Assert.NotSame(cache.Default(isDirectory: true), folderA);
+            Assert.NotSame(cache.Default(isDirectory: false), fileA);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GetAsync_CancelledBeforeProcessing_Throws()
     {
         using var cache = new ShellIconCache();

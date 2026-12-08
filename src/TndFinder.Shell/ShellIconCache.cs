@@ -16,6 +16,7 @@ namespace TndFinder.Shell;
 /// <c>SHGFI_USEFILEATTRIBUTES</c> により実ファイルには触れない (ネットワーク先を開かない)。
 /// 例外として <c>.exe</c> <c>.lnk</c> <c>.ico</c> <c>.url</c> は項目ごとに絵が違うため実パスで引くが、
 /// ローカルの固定ディスク (<c>DRIVE_FIXED</c> / <c>DRIVE_RAMDISK</c>) にあるときだけ。UNC・ネットワークドライブでは拡張子の汎用アイコン。
+/// ただし .lnk は、そこでもリンクのファイルだけを読み、行き先の種類 (フォルダー / 拡張子) の絵に矢印を重ねる (行き先には触れない)。
 /// 特別な場所の項目 (<c>::{CLSID}</c> など) は parsing name の PIDL で引く。
 /// フォルダーは phase 1 では常に汎用のフォルダーアイコン (desktop.ini のカスタムアイコンは見ない)。
 /// </para>
@@ -280,14 +281,34 @@ public sealed class ShellIconCache : IDisposable
         }
 
         var ext = Path.GetExtension(path).ToLowerInvariant();
-        if (PerFileExtensions.Contains(ext) && kind == PathKind.Absolute && IsLocalFixedDrive(path))
+        if (PerFileExtensions.Contains(ext) && kind == PathKind.Absolute && LocalFixedDriveCheck(path))
         {
             return ("\0file:" + path.ToUpperInvariant(), () => LoadByRealPath(path) ?? LoadByAttributes("file" + ext, NativeMethods.FILE_ATTRIBUTE_NORMAL));
+        }
+        if (ext == ".lnk" && kind is PathKind.Absolute or PathKind.Unc)
+        {
+            // 共有・USB の .lnk: 行き先には触れず、リンクのファイルだけを読む (開くときの W02 と同じ読み方)。
+            // 行き先の種類 (フォルダー / 行き先の拡張子) の汎用の絵に矢印を重ねる。読めないリンクは今までどおり .lnk の汎用の絵。
+            // shortcut: 行き先が .exe / .ico でも、その本当の絵ではなく種類の汎用の絵。行き先を開かないための割り切り。
+            return ("\0lnk:" + path.ToUpperInvariant(), () => ShellLaunch.LinkTargetOf(path) switch
+            {
+                { IsDirectory: true } => Shared("\0dirlink", () => LoadByAttributes("folder", NativeMethods.FILE_ATTRIBUTE_DIRECTORY, NativeMethods.SHGFI_LINKOVERLAY)),
+                { } target when Path.GetExtension(target.Path).ToLowerInvariant() is var targetExt =>
+                    Shared("\0lnkext:" + targetExt, () => LoadByAttributes("file" + targetExt, NativeMethods.FILE_ATTRIBUTE_NORMAL, NativeMethods.SHGFI_LINKOVERLAY)),
+                _ => Shared("ext:.lnk", () => LoadByAttributes("file.lnk", NativeMethods.FILE_ATTRIBUTE_NORMAL)),
+            });
         }
 
         var fileAttributes = attributes == 0 ? NativeMethods.FILE_ATTRIBUTE_NORMAL : attributes & ~NativeMethods.FILE_ATTRIBUTE_DIRECTORY;
         return ("ext:" + ext, () => LoadByAttributes("file" + ext, fileAttributes == 0 ? NativeMethods.FILE_ATTRIBUTE_NORMAL : fileAttributes));
     }
+
+    /// <summary>キャッシュに在ればそれを、無ければ引いて入れた物を返す (ワーカー)。引けなければ null (入れない)。</summary>
+    private ImageSource? Shared(string key, Func<ImageSource?> load) =>
+        _cache.TryGetValue(key, out var hit) ? hit : load() is { } image ? _cache.GetOrAdd(key, image) : null;
+
+    /// <summary>ローカルの固定ディスクかを見る関数。テストだけが差し替える (共有に在る .lnk の形を作るため)。製品のコードは触らない。</summary>
+    internal Func<string, bool> LocalFixedDriveCheck { get; set; } = IsLocalFixedDrive;
 
     private static bool IsLocalFixedDrive(string path)
     {
@@ -365,7 +386,7 @@ public sealed class ShellIconCache : IDisposable
         }
     }
 
-    private static ImageSource? LoadByAttributes(string fakeName, uint attributes)
+    private static ImageSource? LoadByAttributes(string fakeName, uint attributes, uint extraFlags = 0)
     {
         var info = new NativeMethods.SHFILEINFOW();
         var ok = NativeMethods.SHGetFileInfo(
@@ -373,7 +394,7 @@ public sealed class ShellIconCache : IDisposable
             attributes,
             ref info,
             (uint)Marshal.SizeOf<NativeMethods.SHFILEINFOW>(),
-            NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_SMALLICON | NativeMethods.SHGFI_USEFILEATTRIBUTES);
+            NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_SMALLICON | NativeMethods.SHGFI_USEFILEATTRIBUTES | extraFlags);
         return ok == IntPtr.Zero ? null : FromHIcon(info.hIcon);
     }
 

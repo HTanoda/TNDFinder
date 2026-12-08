@@ -58,9 +58,11 @@ public sealed class ShellLaunchLinkTests : IDisposable
         Assert.Null(ShellLaunch.LinkedFolderOf(broken));
     }
 
-    private string MakeLink(string name, string target)
+    private string MakeLink(string name, string target) => CreateLink(_dir, name, target);
+
+    internal static string CreateLink(string dir, string name, string target)
     {
-        var path = Path.Combine(_dir, name);
+        var path = Path.Combine(dir, name);
         var link = (IShellLinkW)new CShellLinkW();
         try
         {

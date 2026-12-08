@@ -28,6 +28,7 @@ internal static class NativeMethods
     internal const uint SHGFI_SMALLICON = 0x000000001;
     internal const uint SHGFI_USEFILEATTRIBUTES = 0x000000010;
     internal const uint SHGFI_PIDL = 0x000000008;
+    internal const uint SHGFI_LINKOVERLAY = 0x000008000;
 
     internal const uint DRIVE_FIXED = 3;
     internal const uint DRIVE_RAMDISK = 6;
