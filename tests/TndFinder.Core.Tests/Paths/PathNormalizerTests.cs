@@ -167,6 +167,27 @@ public class PathNormalizerTests
     }
 
     [Theory]
+    [InlineData(@"C:\a", @"C:\a\b", @"C:\a\b")]
+    [InlineData(@"c:\A\", @"C:\a\b\c", @"C:\a\b")]
+    [InlineData(@"C:\", @"C:\a\b", @"C:\a")]
+    [InlineData(@"\\srv\share", @"\\srv\share\x\y", @"\\srv\share\x")]
+    public void ChildToward_Ancestor_ReturnsChildOnTheWay(string ancestor, string descendant, string expected)
+    {
+        Assert.Equal(expected, PathNormalizer.ChildToward(ancestor, descendant));
+    }
+
+    [Theory]
+    [InlineData(@"C:\a\b", @"C:\a")]
+    [InlineData(@"C:\a", @"C:\a")]
+    [InlineData(@"C:\a", @"C:\ab\c")]
+    [InlineData(@"D:\a", @"C:\a\b")]
+    [InlineData("PC", @"C:\a")]
+    public void ChildToward_NotAnAncestor_Null(string ancestor, string descendant)
+    {
+        Assert.Null(PathNormalizer.ChildToward(ancestor, descendant));
+    }
+
+    [Theory]
     [InlineData("PC")]
     [InlineData("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}")]
     [InlineData("relative")]

@@ -104,6 +104,8 @@ internal static class SceneCatalog
         new FocusGuard.Guarded(new DeleteRecheckScene()),
         new FocusGuard.Guarded(new DeleteSwitchScene()),
         new FocusGuard.Guarded(new CreateSelectSwitchScene()),
+        // W01: 上へ・戻るで祖先へ移ったら、来たフォルダーを選ぶ
+        new FocusGuard.Guarded(new NavUpSelectScene()),
         // 0.6.0 Task 2: 日付付きの新しいフォルダー (Ctrl+Shift+D)。作成はシェルに渡さず、ハーネスの作業フォルダーの中にだけ作る
         new FocusGuard.Guarded(new DatedFolderScene()),
         // 0.6.0 Task 3: パンくずの兄弟フォルダーのメニュー。本物のメニューは開かず、開く所は差し替え口で控える

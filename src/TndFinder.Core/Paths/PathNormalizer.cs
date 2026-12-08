@@ -122,6 +122,24 @@ public static class PathNormalizer
         return string.IsNullOrEmpty(parent) ? null : Normalize(parent, null);
     }
 
+    /// <summary>
+    /// <paramref name="ancestor"/> が <paramref name="descendant"/> の祖先なら、その 1 段下の、<paramref name="descendant"/> へ向かう子
+    /// (C:\a と C:\a\b\c → C:\a\b)。祖先でない・同じ・特殊な場所は null。上へ・戻るで祖先へ移ったとき、来たフォルダーを選ぶのに使う。
+    /// </summary>
+    public static string? ChildToward(string ancestor, string descendant)
+    {
+        var target = Normalize(ancestor ?? string.Empty, null);
+        var child = Normalize(descendant ?? string.Empty, null);
+        for (var parent = ParentOf(child); parent is not null; child = parent, parent = ParentOf(child))
+        {
+            if (string.Equals(parent, target, StringComparison.OrdinalIgnoreCase))
+            {
+                return child;
+            }
+        }
+        return null;
+    }
+
     private static bool IsSpecial(string s)
     {
         if (s.Equals("about:blank", StringComparison.OrdinalIgnoreCase))

@@ -226,6 +226,10 @@ public sealed partial class FileListViewModel : ObservableObject
             _tab.Status = ListingStatus.Loading;
             Banner = null;
             ShowNotFoundActions = false;
+            // 上へ・戻る・パンくずで祖先へ移った (W01): 来たフォルダーを選ぶ (エクスプローラーと同じ)。作成のあとの選択と同じ控えに乗せる
+            _pendingSelect = _viewPath is { } from && PathNormalizer.ChildToward(path, from) is { } came
+                ? new PendingSelect(came, Rename: false, _viewGeneration, FromNavigation: true)
+                : null;
         }
         if (firstTime)
         {
@@ -667,7 +671,17 @@ public sealed partial class FileListViewModel : ObservableObject
                 select = b.Items.FirstOrDefault(i => SamePath(i.ParsingName, pending.FullPath));
                 beginRename = pending.Rename;
                 renamePrefix = pending.RenamePrefix;
-                if (select is not null && b.Folded is { } folded && folded.TryGetValue(select, out var foldedKey))
+                if (pending.FromNavigation && (select is null || b.Folded?.ContainsKey(select) == true))
+                {
+                    // 来たフォルダーが見えない (畳んだグループ・隠し項目・絞り込み・まだ読み込み中): 畳みを開かず、知らせもしない。
+                    // 読み込み中なら控えを残して次の反映を待つ
+                    select = null;
+                    if (b.Listing.Status is ListingStatus.Live or ListingStatus.Error)
+                    {
+                        _pendingSelect = null;
+                    }
+                }
+                else if (select is not null && b.Folded is { } folded && folded.TryGetValue(select, out var foldedKey))
                 {
                     // 一覧には在るが、畳んだグループの中 (0.2.5 設計 4.3): そのグループを開いて組み立て直し、控えは残して次の反映で選ぶ
                     select = null;
@@ -1310,6 +1324,15 @@ public sealed partial class FileListViewModel : ObservableObject
             _main.Guard(() => _tab.Service.Navigate(_tab.Model, target));
             return;
         }
+        if (await LinkedFolderAsync(item).ConfigureAwait(true) is { } linked)
+        {
+            // フォルダーへのショートカット (W02): エクスプローラーを開かず、このタブで移る
+            if (_active && generation == _viewGeneration)
+            {
+                _main.Guard(() => _tab.Service.Navigate(_tab.Model, linked));
+            }
+            return;
+        }
         try
         {
             // シェルに任せる (関連付け・失敗時の案内はエクスプローラーと同じ)。ShellLaunch は UI スレッド (STA) から呼ぶ契約。
@@ -1352,11 +1375,28 @@ public sealed partial class FileListViewModel : ObservableObject
             {
                 OpenInNewTab(i, activate: false);
             }
+            else if (await LinkedFolderAsync(i).ConfigureAwait(true) is { } linked)
+            {
+                // フォルダーへのショートカット (W02): フォルダーと同じく背景の新しいタブ
+                if (_active && generation == _viewGeneration && _main.PaneOf(_tab) is { } pane)
+                {
+                    _main.Guard(() => _tab.Service.OpenTab(pane.Model, linked, false));
+                }
+            }
             else
             {
                 await OpenAsync(i, generation).ConfigureAwait(true);
             }
         }
+    }
+
+    /// <summary>.lnk の行き先がフォルダーならそのパス (W02)。リンクのファイルを読むので UI スレッドの外で。.lnk でなければすぐ null。</summary>
+    private static Task<string?> LinkedFolderAsync(FileItemViewModel item)
+    {
+        var path = item.ParsingName;
+        return path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+            ? Task.Run(() => ShellLaunch.LinkedFolderOf(path))
+            : Task.FromResult<string?>(null);
     }
 
     /// <summary>
@@ -1601,6 +1641,12 @@ public sealed partial class FileListViewModel : ObservableObject
     {
         if (ticket < _selectWrittenBy)
         {
+            return;
+        }
+        if (select.Generation != _viewGeneration)
+        {
+            // 出したあとに別のフォルダーへ移った: どうせ選ばれない控えで、移った時の「来たフォルダーを選ぶ」(W01) を上書きしない
+            _services.Log.Info(Module, "作成・名前の変更のあとの選択を捨てました (タブが別のフォルダーへ移ったため)");
             return;
         }
         _selectWrittenBy = ticket;
@@ -2998,7 +3044,8 @@ public sealed partial class FileListViewModel : ObservableObject
     /// 一覧の反映で選ぶ (<paramref name="Rename"/> なら名前の変更に入る) 項目の控え (Task 5 F3): 完全なパスと、操作を出した時点の表示の世代 (<see cref="ViewGeneration"/>)。
     /// 世代が進んでいた (別のフォルダーへ移った・隠れた) ・今のフォルダーがパスの親でなければ捨てる。
     /// </summary>
-    private sealed record PendingSelect(string FullPath, bool Rename, int Generation, string? RenamePrefix = null);
+    /// <param name="FromNavigation">祖先へ移ったときの「来たフォルダーを選ぶ」(W01)。選べなくても知らせない。</param>
+    private sealed record PendingSelect(string FullPath, bool Rename, int Generation, string? RenamePrefix = null, bool FromNavigation = false);
 
     /// <summary>背景メニューの verb のあとの「新しい項目を待っている」状態 (<see cref="ExpectNewItem"/>)。</summary>
     private sealed record NewItemWatch(string FolderKey, IReadOnlyCollection<string> Before, long Started);

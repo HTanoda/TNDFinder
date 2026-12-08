@@ -103,8 +103,9 @@ internal sealed class OverlayCommandsScene : IScene
                 $"Alt+↑ の命令は実行された (タブのフォルダー {Path.GetFileName(before)} → {Path.GetFileName(after) ?? after})");
             // 最終レビュー C の 3 (FC3): 命令で重ね層を閉じたら、命令のあとでアクティブなペインの一覧へフォーカスを頼む (キーの行き先が窓そのものに落ちない)。
             // 頼み方は既にある規則 (ハーネスの窓はフォーカスを持たないので「窓の論理フォーカスだけ」)。差し込み口で数えるだけ
+            // 0.8.3 (W01): 上へ移った先で来たフォルダーを選び、その行へのフォーカスを 1 回頼む ("item") のは、閉じたあとの頼みとは別に数える
             var afterClose = listRequests.Skip(listRequestsBefore).ToList();
-            Isolation.Check(afterClose.Count == 1,
+            Isolation.Check(afterClose.Count(k => k != "item") == 1 && afterClose.Count(k => k == "item") <= 1,
                 $"Alt+↑ で「＋」を閉じたあと、アクティブなペインの一覧へフォーカスを 1 回頼んだ ([{string.Join(", ", afterClose)}]。本物のフォーカスとその後の ↓ は要手動確認)");
 
             // マウスの戻るボタンを中身 (名前の欄) の上で押した: 先に閉じてから戻る

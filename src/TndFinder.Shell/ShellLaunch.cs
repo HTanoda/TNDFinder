@@ -108,6 +108,39 @@ public static class ShellLaunch
         }
     }
 
+    /// <summary>
+    /// ショートカット (.lnk) の行き先がフォルダーなら、その絶対パス。それ以外 (ファイル・特別な場所・読めないリンク) は null (W02)。
+    /// リンクのファイルに書かれた行き先と、作った時の属性だけを読み、行き先へは触らない (届かない共有で待たない。Resolve もしない)。
+    /// shortcut: 属性を書いていないリンク (作るツールによる) はフォルダーと分からないので null (今までどおりシェルが開く)。
+    /// </summary>
+    public static string? LinkedFolderOf(string path)
+    {
+        if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var link = (IShellLinkW)new CShellLinkW();
+        try
+        {
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path, 0);
+            var target = new System.Text.StringBuilder(32768);
+            link.GetPath(target, target.Capacity, out var data, 0);
+            return target.Length > 0 && Path.IsPathFullyQualified(target.ToString())
+                && ((FileAttributes)data.dwFileAttributes).HasFlag(FileAttributes.Directory)
+                ? target.ToString()
+                : null;
+        }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(link);
+        }
+    }
+
     private static bool IsClsid(string parsingName) => parsingName.StartsWith(ClsidPrefix, StringComparison.Ordinal);
 
     private static bool Execute(IntPtr hwnd, string parsingName, string? verb)
