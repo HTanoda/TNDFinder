@@ -282,6 +282,7 @@ public partial class FileListView
         };
         _marqueeArmed = false;
         _deferredSelect = null;
+        _openOnRelease = null;
         CancelRenameClick();
         UpdateMarqueeTo(contentPoint);
         return true;

@@ -182,6 +182,12 @@ public sealed class ListSettings
     /// </summary>
     public bool DoubleClickBlankGoesUp { get; set; }
 
+    /// <summary>
+    /// 一覧のクリック方法: ポイントして選択し、シングルクリックで開く (エクスプローラーのフォルダー オプションと同じ。既定はオフ = シングルクリックで選択し、
+    /// ダブルクリックで開く。JSON のキーは <c>list.singleClickOpens</c>)。押す時・動かす時に読むので反映は要らない。
+    /// </summary>
+    public bool SingleClickOpens { get; set; }
+
     /// <summary>密度の値から行の高さ: "Compact" (前後の空白と大小を無視) なら <see cref="CompactRowHeight"/>、それ以外は <see cref="NormalRowHeight"/>。</summary>
     public static double RowHeightFor(string? density) =>
         string.Equals(density?.Trim(), "Compact", StringComparison.OrdinalIgnoreCase) ? CompactRowHeight : NormalRowHeight;

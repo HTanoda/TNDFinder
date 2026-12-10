@@ -305,6 +305,24 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void SettingsStore_ListSingleClickOpens_DefaultsToFalse_RoundTrips()
+    {
+        // 無い settings.json と、list の節にキーが無いもの (前の版から上げた人) は既定 false (ダブルクリックで開く。今までどおり)
+        Assert.False(NewStore().LoadSettings().List.SingleClickOpens);
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(Path.Combine(Dir, "settings.json"), "{\n  \"list\": { \"density\": \"Normal\" }\n}\n");
+        var store = NewStore();
+        var s = store.LoadSettings();
+        Assert.False(s.List.SingleClickOpens);
+
+        s.List.SingleClickOpens = true;
+        store.SaveSettings(s);
+
+        Assert.Contains("\"singleClickOpens\": true", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        Assert.True(store.LoadSettings().List.SingleClickOpens);
+    }
+
+    [Fact]
     public void SettingsStore_ListDoubleClickBlankGoesUp_DefaultsToFalse_RoundTrips()
     {
         // 無い settings.json と、list の節にキーが無いもの (前の版から上げた人) は既定 false (何も無い所のダブルクリックは今までどおり)

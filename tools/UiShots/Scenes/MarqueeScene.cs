@@ -208,6 +208,7 @@ internal sealed class MarqueeScene : IScene
             // 例外は Program のディスパッチャーの UnhandledException が数える (あれば終了コード 1)
 
             // ---- 何も無い所のダブルクリック (設定 list.doubleClickBlankGoesUp)。場所が変わるので最後に行う (元の場所へは finally が戻す) ----
+            CheckSingleClick(fileList, list, vm);
             CheckBlankDoubleClick(fileList, list, vm);
         }
         finally
@@ -388,6 +389,75 @@ internal sealed class MarqueeScene : IScene
         fileList.EndMarquee(commit: true);
         fileList.ReleaseLeft(to);
         Isolation.Check(captures.SequenceEqual(new[] { true, false }), $"キャプチャは捕まえて放した ({string.Join(",", captures)})");
+    }
+
+    /// <summary>
+    /// クリック方法の設定 (list.singleClickOpens。ハンドラーの中身 PressLeft / ReleaseLeft / DoubleClickLeft / HoverAt / HoverSelect を呼ぶ。開く口は差し替えて控えるだけ)。
+    /// オフ: 1 回のクリックでは開かない。オン: 名前の上の 1 回のクリックで開き、続くダブルクリックの知らせでは重ねて開かない。何も無い所のクリックでは開かない。
+    /// ポイント: 名前の上で下線と手のカーソル。止まると、その項目だけを選ぶ。Shift で範囲、Ctrl で外す。オフなら選ばない。
+    /// </summary>
+    private static void CheckSingleClick(FileListView fileList, ListView list, FileListViewModel vm)
+    {
+        DependencyObject? Hit(Point p) => list.InputHitTest(p) as DependencyObject;
+        var settings = vm.Main.Settings.List;
+        var saved = settings.SingleClickOpens;
+        var savedLaunch = vm.LaunchOverride;
+        var launched = new List<string>();
+        vm.LaunchOverride = launched.Add;
+        try
+        {
+            Select(list);
+            var gap = GapPoint(fileList, list, 2).InList;
+            var name = NamePoint(fileList, list, 2).InList;
+            var third = vm.Items[2].ParsingName;
+            void Click(Point p)
+            {
+                fileList.PressLeft(Hit(p), p, 1, ModifierKeys.None);
+                fileList.ReleaseLeft(p);
+            }
+
+            settings.SingleClickOpens = false;
+            Click(name);
+            fileList.HoverAt(Hit(name), name);
+            fileList.HoverSelect(vm.Items[4], ModifierKeys.None);
+            Ui.WaitFor(200);
+            Isolation.Check(launched.Count == 0 && list.SelectedItems.Count == 0 && list.Cursor is null,
+                $"クリック方法オフ: 1 回のクリックでは開かず、ポイントでは選ばない (開いた {launched.Count} 個、選択 {list.SelectedItems.Count} 個、カーソル {list.Cursor})");
+
+            settings.SingleClickOpens = true;
+            Click(gap);
+            Ui.WaitFor(200);
+            Isolation.Check(launched.Count == 0, $"クリック方法オン: 何も無い所 (最後の列より右) の 1 回のクリックでは開かない (開いた {launched.Count} 個)");
+
+            Click(name);
+            Ui.WaitUntil(() => launched.Count == 1, 5_000);
+            fileList.PressLeft(Hit(name), name, 2, ModifierKeys.None);
+            fileList.DoubleClickLeft(Hit(name));
+            fileList.ReleaseLeft(name);
+            Ui.WaitFor(200);
+            Isolation.Check(launched.Count == 1 && launched[0] == third,
+                $"クリック方法オン: 名前の上の 1 回のクリックで、その行 (3 行目) の項目を開き、2 回目のクリックでは重ねて開かない (開いた {launched.Count} 個、3 行目 {launched.FirstOrDefault() == third})");
+
+            fileList.HoverAt(Hit(name), name);
+            var text = CellPart<TextBlock>(RowAt(list, 2), "NameText");
+            Isolation.Check(list.Cursor == Cursors.Hand && text.TextDecorations.Count > 0, $"クリック方法オン: 名前の上では手のカーソルと下線 (カーソル {list.Cursor}、下線 {text.TextDecorations.Count})");
+            fileList.HoverAt(Hit(gap), gap);
+            Isolation.Check(list.Cursor is null && text.TextDecorations.Count == 0, $"クリック方法オン: 何も無い所へ動くと、カーソルと下線が戻る (カーソル {list.Cursor}、下線 {text.TextDecorations.Count})");
+
+            fileList.HoverSelect(vm.Items[4], ModifierKeys.None);
+            CheckSelection(list, vm, new[] { 4 }, "ポイントで止まる: 5 行目だけ");
+            fileList.HoverSelect(vm.Items[6], ModifierKeys.Shift);
+            CheckSelection(list, vm, new[] { 4, 5, 6 }, "Shift を押してポイント: 5〜7 行目");
+            fileList.HoverSelect(vm.Items[5], ModifierKeys.Control);
+            CheckSelection(list, vm, new[] { 4, 6 }, "Ctrl を押してポイント: 6 行目を外す");
+            Isolation.Check(launched.Count == 1, $"ポイントでの選択では開かない (開いた {launched.Count} 個)");
+        }
+        finally
+        {
+            settings.SingleClickOpens = saved;
+            vm.LaunchOverride = savedLaunch;
+            Select(list);
+        }
     }
 
     /// <summary>

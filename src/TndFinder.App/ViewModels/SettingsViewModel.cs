@@ -650,6 +650,10 @@ public sealed partial class SettingsViewModel : ObservableObject
                 // list.doubleClickBlankGoesUp: 押す時に読むので反映は無い (保存だけ)
                 Toggle("一覧の何も無い所のダブルクリックで、上のフォルダーへ移る", () => s.List.DoubleClickBlankGoesUp, v => s.List.DoubleClickBlankGoesUp = v, SettingsScope.None,
                     "何も無い所は、行の無い所、最後の列より右、名前の文字より右の空きです (ドラッグで矩形選択が始まる所と同じ)。オンにすると、そこでのダブルクリックは項目を開きません"),
+                // list.singleClickOpens: 押す時・動かす時に読むので反映は無い (保存だけ)
+                Choice("クリック方法", new ChoiceOption[] { new("Double", "シングルクリックで選択し、ダブルクリックで開く"), new("Single", "ポイントして選択し、シングルクリックで開く") },
+                    () => s.List.SingleClickOpens ? "Single" : "Double", v => s.List.SingleClickOpens = v == "Single", SettingsScope.None,
+                    "エクスプローラーのフォルダー オプションと同じです。「ポイントして選択」では、項目の上でマウスを止めると選び (Ctrl で足す・外す、Shift で範囲)、1 回のクリックで開きます。ゆっくり 2 回クリックしての名前の変更は効かなくなります (F2 か右クリックから)"),
             }),
             new("タブ", new SettingItem[]
             {

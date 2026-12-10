@@ -77,6 +77,7 @@ public partial class FileListView : UserControl
         _renameClickTimer.Stop();
         InitializeMarquee();
         InitializeRenameWarning();
+        InitializeSingleClick();
         _grid.Columns.CollectionChanged += OnGridColumnsChanged;
         DataContextChanged += OnDataContextChanged;
         IsVisibleChanged += OnIsVisibleChanged;
@@ -235,6 +236,9 @@ public partial class FileListView : UserControl
         _pressHeader = null;
         _pressHeaderToggled = false;
         _deferredSelect = null;
+        _openOnRelease = null;
+        _hoverAnchor = null;
+        SetHover(null);
         _rightClickItem = null;
     }
 
@@ -1491,7 +1495,8 @@ public partial class FileListView : UserControl
             up.GoToParent();
             return true;
         }
-        if (_vm is { } vm && ItemAt(source) is { IsEditing: false } item)
+        // シングルクリックで開く設定: 1 回目のクリックでもう開いている (フォルダーなら、2 回目は移った先の項目の上に来る)。重ねて開かない
+        if (_vm is { } vm && !SingleClickOpens && ItemAt(source) is { IsEditing: false } item)
         {
             _ = vm.OpenAsync(item);
             return true;
@@ -1501,6 +1506,8 @@ public partial class FileListView : UserControl
 
     private void OnListPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        // どのボタンでも、押したらポイントでの選択は待たない (次に別の項目の上へ動くまで)
+        _hoverTimer.Stop();
         // 右ボタン・中ボタン (と X ボタン) は待っているクリックの名前の編集を取りやめる。左は OnListPreviewLeftDown が判定する
         if (e.ChangedButton != MouseButton.Left)
         {
@@ -1533,6 +1540,7 @@ public partial class FileListView : UserControl
     {
         _pressPoint = at;
         _deferredSelect = null;
+        _openOnRelease = null;
         _dragging = false;
         _marqueeArmed = false;
         _pressHeader = null;
@@ -1586,6 +1594,7 @@ public partial class FileListView : UserControl
             }
         }
         _pressItem = ItemAt(source);
+        ArmOpenOnRelease(source, at, clickCount, mods);
         // 矩形選択の場所か (動かしてから始まる)。押した時点の修飾キーと選択を、下の既定の動き (選ぶ・外す) より前に控える
         if (clickCount == 1 && StartsMarqueeAt(source, _pressPoint))
         {
@@ -1636,6 +1645,7 @@ public partial class FileListView : UserControl
             List.SelectedItem = item;
         }
         _deferredSelect = null;
+        OpenOnRelease(at);
         _pressItem = null;
     }
 
@@ -1774,6 +1784,10 @@ public partial class FileListView : UserControl
         {
             ForgetPressedHeader();
         }
+        if (e.LeftButton != MouseButtonState.Pressed && e.RightButton != MouseButtonState.Pressed)
+        {
+            HoverAt(e.OriginalSource as DependencyObject, e.GetPosition(List));
+        }
         if (MoveLeft(e.GetPosition(List), e.LeftButton == MouseButtonState.Pressed))
         {
             e.Handled = true;
@@ -1839,6 +1853,7 @@ public partial class FileListView : UserControl
         }
         _dragging = true;
         _deferredSelect = null;
+        _openOnRelease = null;
         CancelRenameClick();
         DragStarts++;
         // 「元に戻す」(0.3.0 Task 11。設計書 5.4): ドラッグを始める時に席を取り、戻った時に埋める (落とされた・分からない → 印「ドラッグ」) か捨てる (取りやめた・始めなかった)。
@@ -1974,7 +1989,8 @@ public partial class FileListView : UserControl
     {
         _renameClickTimer.Stop();
         _renamePressPoint = pressInList;
-        if (item is null)
+        // シングルクリックで開く設定では、1 回目のクリックで開くので、ゆっくり 2 回目のクリックでの名前の変更は無い (エクスプローラーと同じ)
+        if (item is null || SingleClickOpens)
         {
             _renameGate.Cancel();
             return;
