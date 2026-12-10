@@ -45,6 +45,11 @@ public sealed class KeyBindingService
     private bool _focusPending;
     // 積んだ頼みのあとに、アクティブなペインが替わった (OnMainPropertyChanged が立て、積んだ仕事が走った時と取り消した時に下ろす)
     private bool _activePaneChanged;
+    // 同じペインの中で替わったのを見るための、アクティブなタブ (0.8.5 の Y01)
+    private TabViewModel? _lastActiveTab;
+    // 積んだ頼みの中に、フォーカスがどこに在っても (ペインと上の行の外なら) 一覧へ移す頼みが在る。偽なら、フォーカスが窓に落ちているときだけ移す
+    // (タブが替わった・起動の直後。ツリーやお気に入りに在るフォーカスは奪わない)
+    private bool _focusFromAnywhere;
 
     /// <summary>一覧へのフォーカスの頼みが積まれて、まだ実行されていない (確認用ハーネスが読む)。</summary>
     internal bool HasPendingFocusRequest => _focusPending;
@@ -74,6 +79,14 @@ public sealed class KeyBindingService
     /// <summary>キーボード フォーカスの持ち主の読み口 (<see cref="FocusActivePaneList"/> が読む。確認用ハーネスが差し替える。<see cref="ModifiersSource"/> と同じ形)。</summary>
     internal Func<IInputElement?> FocusedElementSource { get; set; } = () => Keyboard.FocusedElement;
 
+    /// <summary>
+    /// タブが替わった・起動の直後に、フォーカスがほかの生きている要素に在ったので一覧へ移さなかった時に、その要素の型の名前で呼ぶ (<c>App</c> がログへつなぐ。0.8.5 の Y01)。
+    /// </summary>
+    internal Action<string>? FocusKept { get; set; }
+
+    /// <summary>安全網が働いた時の 1 行の行き先 (文の全部を渡す。製品ではログ。<see cref="RescueNavigationKey"/>)。</summary>
+    internal Action<string>? KeyTrace { get; set; }
+
     /// <summary>ウィンドウにつなぐ。1 回だけ呼ぶ。</summary>
     public void Attach(Window window, MainViewModel main)
     {
@@ -86,6 +99,16 @@ public sealed class KeyBindingService
         _window = window;
         _main = main;
         _lastActivePane = main.ActivePane;
+        _lastActiveTab = main.ActivePane?.ActiveTab;
+        // 起動の直後: キーボードのフォーカスは窓そのものに在り、矢印キーが一覧へ届かない。窓が組み上がったら、アクティブなペインの一覧へ (0.8.5 の Y01)
+        if (window.IsLoaded)
+        {
+            ScheduleFocusActivePaneList(fromAnywhere: false);
+        }
+        else
+        {
+            window.Loaded += (_, _) => ScheduleFocusActivePaneList(fromAnywhere: false);
+        }
         window.PreviewKeyDown += OnPreviewKeyDown;
         window.PreviewMouseDown += OnPreviewMouseDown;
         window.MouseDown += OnMouseDown;
@@ -101,36 +124,62 @@ public sealed class KeyBindingService
     /// </summary>
     private void OnMainPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MainViewModel.ActivePane) || _main is null || ReferenceEquals(_main.ActivePane, _lastActivePane))
+        if (e.PropertyName != nameof(MainViewModel.ActivePane) || _main is null)
         {
             return;
         }
+        var tab = _main.ActivePane?.ActiveTab;
+        if (ReferenceEquals(_main.ActivePane, _lastActivePane))
+        {
+            // 同じペインの中でアクティブなタブが替わった (ピン留め・ロックしたタブから新しいタブで開いた、タブを閉じて隣へ移った、Ctrl+Tab):
+            // 一覧の中身が差し替わり、フォーカスのあった行は消えて、フォーカスが窓へ落ちる。落ちていたら、一覧へ戻す (0.8.5 の Y01)
+            if (!ReferenceEquals(tab, _lastActiveTab))
+            {
+                _lastActiveTab = tab;
+                ScheduleFocusActivePaneList(fromAnywhere: false);
+            }
+            return;
+        }
         _lastActivePane = _main.ActivePane;
+        _lastActiveTab = tab;
         // 替わった: 上の行の欄にフォーカスが在っても、新しいアクティブなペインの一覧へ移す (上の行は、もう見ていないタブの物。計画の Review Focus 5)
         _activePaneChanged = true;
         ScheduleFocusActivePaneList();
     }
 
     /// <summary>配置が済んでから (Loaded の優先度: 押下の処理と、その場でフォーカスを取る要素の後、次に積まれたキーの前) 一覧へ。</summary>
-    private void ScheduleFocusActivePaneList()
+    private void ScheduleFocusActivePaneList(bool fromAnywhere = true)
     {
+        _focusFromAnywhere |= fromAnywhere;
         if (_window is null || _focusPending)
         {
             return;
         }
         _focusPending = true;
         var generation = _focusGeneration;
-        _window.Dispatcher.InvokeAsync(() =>
+        var window = _window;
+        window.Dispatcher.InvokeAsync(() => Run(afterFocusSettled: false), DispatcherPriority.Loaded);
+
+        void Run(bool afterFocusSettled)
         {
             if (generation != _focusGeneration)
             {
                 return; // 取り消し済み (_focusPending は取り消した側が戻した)
             }
+            if (!_focusFromAnywhere && !afterFocusSettled)
+            {
+                // タブが替わった・起動の直後の頼みだけ: 一覧の差し替えで消えた行に、フォーカスがまだ残って見える (WPF がフォーカスを見直すのは、
+                // 配置のあとに Input の優先度で積む仕事)。その見直しの後ろに並び直してから、落ちたかを見る (0.8.5 の Y01 の 2 回目の直し)
+                window.Dispatcher.InvokeAsync(() => Run(afterFocusSettled: true), DispatcherPriority.Input);
+                return;
+            }
             _focusPending = false;
             var paneChanged = _activePaneChanged;
             _activePaneChanged = false;
-            FocusActivePaneList(paneChanged);
-        }, DispatcherPriority.Loaded);
+            var fromAnywhere = _focusFromAnywhere;
+            _focusFromAnywhere = false;
+            FocusActivePaneList(paneChanged, fromAnywhere);
+        }
     }
 
     /// <summary>今の割当。</summary>
@@ -156,10 +205,48 @@ public sealed class KeyBindingService
             return;
         }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (RescueNavigationKey(key, ModifiersSource()))
+        {
+            // 一覧へ移したフォーカスの持ち主へ、同じキーを送り直す (1 回目の矢印が空振りにならないように)
+            if (Keyboard.FocusedElement is UIElement target && !ReferenceEquals(target, _window))
+            {
+                e.Handled = true;
+                var preview = new KeyEventArgs(e.KeyboardDevice, e.InputSource, e.Timestamp, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                target.RaiseEvent(preview);
+                if (!preview.Handled)
+                {
+                    target.RaiseEvent(new KeyEventArgs(e.KeyboardDevice, e.InputSource, e.Timestamp, key) { RoutedEvent = Keyboard.KeyDownEvent });
+                }
+            }
+            return;
+        }
         if (HandleKey(key, ModifiersSource(), Keyboard.FocusedElement, e.IsRepeat))
         {
             e.Handled = true;
         }
+    }
+
+    private static bool IsNavigationKey(Key key) => key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
+
+    /// <summary>
+    /// 安全網 (0.8.5 の Y01 の 3 回目): 修飾なしの矢印・Home / End・PageUp / PageDown を押した時に、キーボードのフォーカスが窓に落ちている
+    /// (どこにも無い・窓そのもの・木から外れた要素) なら、アクティブなペインの一覧へ移す。移すよう頼んだら true。
+    /// フォーカスがいつ落ちたかに頼らない (タブの切り替えのあとの見直しより後に落ちても、キーの時点で拾う)。
+    /// </summary>
+    internal bool RescueNavigationKey(Key key, ModifierKeys modifiers)
+    {
+        if (modifiers != ModifierKeys.None || !IsNavigationKey(key) || _window is null)
+        {
+            return false;
+        }
+        var focused = FocusedElementSource() as DependencyObject;
+        if (focused is not null && !ReferenceEquals(focused, _window) && PresentationSource.FromDependencyObject(focused) is not null)
+        {
+            return false;
+        }
+        KeyTrace?.Invoke($"矢印キーの時、フォーカスは {focused?.GetType().Name ?? "どこにも無い"} だったので、一覧へ移します");
+        FocusActivePaneList(activePaneChanged: false, fromAnywhere: true);
+        return true;
     }
 
     /// <summary>
@@ -387,6 +474,7 @@ public sealed class KeyBindingService
             _focusGeneration++;
             _focusPending = false;
             _activePaneChanged = false;
+            _focusFromAnywhere = false;
             return;
         }
         // 重ね層を閉じた (欄が窓の木から外れ、キーボードのフォーカスが窓そのものに落ちた) ときも、命令のあとで一覧へ (最終レビュー C の 3。
@@ -406,13 +494,20 @@ public sealed class KeyBindingService
     /// ウィンドウがフォーカスを持っていない (ほかのアプリ・メッセージボックスの間) ときはウィンドウの論理フォーカスだけを移し、
     /// 戻ってきたときにそこへキーボードが戻るようにする (ほかのウィンドウからフォーカスを奪わない)。
     /// </summary>
-    private void FocusActivePaneList(bool activePaneChanged)
+    private void FocusActivePaneList(bool activePaneChanged, bool fromAnywhere)
     {
         if (_window is null || _main?.ActivePane is not { } active)
         {
             return;
         }
         var focused = FocusedElementSource() as DependencyObject;
+        // タブが替わった・起動の直後の頼みだけのとき: フォーカスが窓に落ちている (どこにも無い・窓そのもの・木から外れた要素) ときだけ移す
+        if (!fromAnywhere && focused is not null && !ReferenceEquals(focused, _window) && PresentationSource.FromDependencyObject(focused) is not null)
+        {
+            // 効かないという声が続いたときの手がかり (型の名前だけ。パスや名前は書かない)
+            FocusKept?.Invoke(focused.GetType().Name);
+            return;
+        }
         // 上の行の中のフォーカスは、ペインの中に在るのと同じに扱う (Ctrl+E・Alt+D で入れたフォーカスを奪わない。設計書 2026-12-03 の 5.2)。
         // ただし、アクティブなペインが替わったときは一覧へ (上の行に残ると、打った文字が見ていないタブの絞り込みになる)
         if (!activePaneChanged && IsInTopAddressRow(focused))
@@ -429,7 +524,8 @@ public sealed class KeyBindingService
         {
             return;
         }
-        if (focused is null)
+        // 窓が前面なのに、キーボードのフォーカスがどこにも無い (フォーカスのあった行が消えた) なら、下の本物のフォーカスへ (論理フォーカスだけでは、矢印キーが届かない)
+        if (focused is null && !_window.IsActive)
         {
             // キーボードはこのウィンドウに無い: 論理フォーカスがもうこのペインの中なら (戻ってきたときにそこへ戻る) そのまま
             if (FocusManager.GetFocusedElement(_window) is not DependencyObject logical || !IsInside(logical, view))

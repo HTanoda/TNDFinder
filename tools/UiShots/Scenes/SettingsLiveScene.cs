@@ -34,14 +34,14 @@ internal sealed class SettingsLiveScene : IScene
                 $"情報の最初の行の値は「Ver. 」で始まる: 「{info.Text}」");
             Isolation.Check(info.Text == "Ver. " + SettingsViewModel.VersionText(), $"版の数字は VersionText のまま: 「{info.Text}」");
 
-            // ---- (1b) 0.7.1: 頁「一覧」は「外観」の次で、一覧の動きの 3 行だけを持ち、「外観」には残らない ----
+            // ---- (1b) 0.7.1: 頁「一覧」は「外観」の次で、一覧の動きの 4 行だけを持ち (0.8.5 で「クリック方法」を足した)、「外観」には残らない ----
             var pages = vm.Categories.Select(c => c.Name).ToList();
-            var listLabels = new[] { HiddenLabel, "日付付きの新しいフォルダーの、日付の書式", "一覧の何も無い所のダブルクリックで、上のフォルダーへ移る" };
+            var listLabels = new[] { HiddenLabel, "日付付きの新しいフォルダーの、日付の書式", "一覧の何も無い所のダブルクリックで、上のフォルダーへ移る", "クリック方法" };
             var appearanceLabels = vm.Category("外観").Items.Select(i => i.Label).ToList();
             Isolation.Check(pages.IndexOf("一覧") == pages.IndexOf("外観") + 1
                             && vm.Category("一覧").Items.Select(i => i.Label).SequenceEqual(listLabels)
                             && !appearanceLabels.Intersect(listLabels).Any(),
-                $"頁「一覧」は「外観」の次で 3 行 (頁 {string.Join("/", pages)}、「外観」に残った一覧の行 {appearanceLabels.Intersect(listLabels).Count()} 行)");
+                $"頁「一覧」は「外観」の次で 4 行 (頁 {string.Join("/", pages)}、「外観」に残った一覧の行 {appearanceLabels.Intersect(listLabels).Count()} 行)");
 
             // ---- (2) 隠し項目: 設定画面を開いたまま、メニュー・コマンドの道で切り替える ----
             var hidden = vm.Category("一覧").Items.OfType<ToggleItem>().Single(t => t.Label == HiddenLabel);

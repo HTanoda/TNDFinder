@@ -56,6 +56,7 @@ internal sealed class TopAddressFocusScene : IScene
             Step("(6) 上の行の押下とアクティブなペイン", rig.CheckPressKeepsPane);
             Step("(4) 入れたフォーカスを奪わない", rig.CheckKeepTopFocus);
             Step("(5) ペインを替えたら一覧へ", rig.CheckPaneChange);
+            Step("(8) 同じペインの中でタブが替わったら一覧へ", rig.CheckTabChange);
             Step("(7) アクティブでないペインの中のキー", rig.CheckInactivePaneKeys);
             Isolation.CheckOffScreen(session.Window, "top-address-focus の終わり");
         }
@@ -358,9 +359,17 @@ internal sealed class TopAddressFocusScene : IScene
         public void AttachKeys()
         {
             _keys = new KeyBindingService(Keymap.Default, _main.Commands);
+            // 起動の直後の形 (0.8.5 の Y01): つないだ時、キーボードのフォーカスは窓そのものに在る。アクティブなペインの一覧が 1 回受ける
+            var mark = _events.Count;
+            var active = ActiveIndex;
+            _answer = _window;
+            _keys.FocusedElementSource = () => _answer;
             _keys.Attach(_window, _main);
             _keys.TopAddressRow = _row;
-            _keys.FocusedElementSource = () => _answer;
+            Ui.WaitFor(400);
+            var atAttach = _events.Skip(mark).ToList();
+            Isolation.Check(OnlyOnce(atAttach, active), $"(9) つないだ直後 (起動の直後の形): アクティブなペイン {active + 1} の一覧が 1 回受けた ([{Describe(atAttach)}])");
+            _answer = null;
             TndFinder.App.App.RegisterPaletteCommands(_main.Commands, _window.ShowPalette);
             // Ctrl+1〜4 (製品の App と同じ中身。OverlayCommandsScene の型紙)
             for (var n = 1; n <= 4; n++)
@@ -521,6 +530,77 @@ internal sealed class TopAddressFocusScene : IScene
             finally
             {
                 _group.Panes[0].ActivateCommand.Execute(null);
+                Settle();
+            }
+        }
+
+        // ---- 主張 8: 同じペインの中でタブが替わったら一覧へ (0.8.5 の Y01) ----
+
+        /// <summary>
+        /// アクティブなペインは同じまま、アクティブなタブが替わる (新しいタブが開いた・タブを閉じて隣へ移った)。一覧の中身が差し替わり、フォーカスのあった行は消えて、
+        /// キーボードのフォーカスは窓へ落ちる (場面では、読み口の答えを窓にする)。そのペインの一覧が 1 回受ける。フォーカスがペインの中に残っているなら、頼まない。
+        /// </summary>
+        public void CheckTabChange()
+        {
+            ActivateFirst();
+            var pane = _group.Panes[0];
+            var original = pane.ActiveTab!;
+            var count = pane.Tabs.Count;
+            try
+            {
+                _answer = _window;
+                var made = During(pane.NewTab, 600);
+                var opened = pane.ActiveTab;
+                Isolation.Check(!ReferenceEquals(opened, original) && ActiveIndex == 0 && OnlyOnce(made, 0),
+                    $"(8) フォーカスが窓に落ちた形で、ペイン 1 に新しいタブが開いた: ペイン 1 の一覧が 1 回受けた ([{Describe(made)}])");
+                _answer = _window;
+                made = During(() => pane.CloseTab(pane.ActiveTab), 600);
+                Isolation.Check(pane.Tabs.Count == count && !ReferenceEquals(pane.ActiveTab, opened) && OnlyOnce(made, 0),
+                    $"(8) フォーカスが窓に落ちた形で、タブを閉じて隣のタブへ移った: ペイン 1 の一覧が 1 回受けた ([{Describe(made)}])");
+                // 本物の形 (2 回目の直し): タブが替わった直後は、消えた行にフォーカスがまだ残って見え、WPF の見直し (Input の優先度) のあとで窓へ落ちる。
+                // 読み口の答えを、Input の優先度の仕事で「ペインの中」から「窓」へ替える
+                _answer = _lists[0];
+                made = During(() =>
+                {
+                    pane.NewTab();
+                    _window.Dispatcher.InvokeAsync(() => _answer = _window, System.Windows.Threading.DispatcherPriority.Input);
+                }, 600);
+                var late = OnlyOnce(made, 0);
+                _answer = _window;
+                During(() => pane.CloseTab(pane.ActiveTab), 600);
+                Isolation.Check(late && pane.Tabs.Count == count,
+                    $"(8) フォーカスが、配置のあとの見直しで窓へ落ちる形で、ペイン 1 に新しいタブが開いた: ペイン 1 の一覧が 1 回受けた ([{Describe(made)}])");
+                // フォーカスがツリーに在る (ツリーから、ピン留めしたタブの代わりに新しいタブで開いた形): ツリーから奪わない
+                _answer = (FrameworkElement)_window.FindName("FolderTreeView")!;
+                made = During(pane.NewTab, 600);
+                var keptTree = ListRequests(made).Count == 0;
+                made = During(() => pane.CloseTab(pane.ActiveTab), 600);
+                Isolation.Check(keptTree && ListRequests(made).Count == 0 && pane.Tabs.Count == count,
+                    $"(8) フォーカスがツリーに在るなら、タブが替わっても頼まない (開いた時 {keptTree}、閉じた時 [{Describe(made)}])");
+                _answer = _lists[0];
+                made = During(pane.NewTab, 600);
+                var none = ListRequests(made).Count == 0;
+                made = During(() => pane.CloseTab(pane.ActiveTab), 600);
+                Isolation.Check(none && ListRequests(made).Count == 0 && pane.Tabs.Count == count,
+                    $"(8) フォーカスがペイン 1 の中に残っているなら、タブが替わっても頼まない (開いた時 {none}、閉じた時 [{Describe(made)}])");
+                // 安全網 (Y01 の 3 回目): 矢印キーの時にフォーカスが窓に落ちていたら、その場で一覧へ。ペインの中・修飾つき・矢印でないキーでは頼まない
+                var rescued = false;
+                made = During(() => rescued = _keys!.RescueNavigationKey(Key.Down, ModifierKeys.None), 300);
+                var inPane = _keys!.RescueNavigationKey(Key.Down, ModifierKeys.None);
+                _answer = _window;
+                made = During(() => rescued = _keys.RescueNavigationKey(Key.Down, ModifierKeys.None), 300);
+                var others = _keys.RescueNavigationKey(Key.Down, ModifierKeys.Shift) || _keys.RescueNavigationKey(Key.A, ModifierKeys.None);
+                Isolation.Check(!inPane && rescued && ListRequests(made).Count == 1 && !others,
+                    $"(8) 矢印キーの時にフォーカスが窓に在れば、その場で一覧へ 1 回 (ペインの中 {inPane} (期待 False)、窓 {rescued}、頼み [{Describe(made)}]、Shift+↓・A {others} (期待 False))");
+            }
+            finally
+            {
+                _answer = null;
+                while (pane.Tabs.Count > count)
+                {
+                    pane.CloseTab(pane.Tabs[^1]);
+                }
+                pane.ActivateTab(original);
                 Settle();
             }
         }

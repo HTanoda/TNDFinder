@@ -260,6 +260,8 @@ public partial class App : Application
 
         // 設定の反映 (Task 24): 設定画面と取り込みが同じ道を通る。キー割当の差し替えは KeyBindingService と Keymap の両方
         var keys = new KeyBindingService(Keymap, Commands);
+        keys.KeyTrace = message => _log?.Info("keys", message);
+        keys.FocusKept =type => _log?.Info("keys", $"タブが替わったあと、フォーカスは {type} に在るので、一覧へは移しませんでした");
         var applier = new SettingsApplier(Settings, main, window, _theme, services.Drives, k =>
         {
             Keymap = k;
