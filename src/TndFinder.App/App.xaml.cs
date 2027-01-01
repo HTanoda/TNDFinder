@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using TndFinder.App.Services;
 using TndFinder.App.ViewModels;
+using TndFinder.Core.Interop;
 using TndFinder.Core.Layout;
 using TndFinder.Core.Listing;
 using TndFinder.Core.Logging;
@@ -52,6 +53,7 @@ public partial class App : Application
     private volatile bool _mainWindowShown;
     private SingleInstance? _instance;
     private SingleInstance.Server? _instanceServer;
+    private TabListServer? _tabListServer;
 
     // 終了を始めた時刻 (Stopwatch のタイムスタンプ。メインウィンドウの Closing で記録)
     private long? _exitStarted;
@@ -325,7 +327,12 @@ public partial class App : Application
                     // 受け渡しの口を、終了時の保存の前に閉じる (D8: 閉じている途中に来た起動を、処理しないまま受け取って黙って消さない。
                     // そのあとに来た起動はつながらず、ミューテックスが空くのを待ってからふつうに起動する)。
                     // 閉じる合図だけを出して待たない (N10: ここで UI スレッドを最大 1 秒止めない)。片付けは OnExit の Dispose
-                    ClosingStep.StopHandOff => _instanceServer is { } server ? server.Stop : null,
+                    // タブの一覧を渡す口も同じときに閉じる
+                    ClosingStep.StopHandOff => () =>
+                    {
+                        _instanceServer?.Stop();
+                        _tabListServer?.Stop();
+                    },
                     // 見張りを先に止める (終了時の保存で UI スレッドを最大 3 秒止めるのは意図したもの)
                     ClosingStep.StopWatchdog => _diagnostics is { } diagnostics ? diagnostics.StopWatchdog : null,
                     // 設定 (ウインドウの位置・設定画面の変更) を書く。MainWindow 自身の Closing (先に走る) で位置を控えてある
@@ -439,7 +446,11 @@ public partial class App : Application
         ExitSequence.Run(ExitSequence.Exit, step => step switch
         {
             // 受け口は窓を閉じ始めたときに止めてある (D8・N10)。ここではループの終わりを待って片付ける (窓を出さずに終わる起動はここで止まる)
-            ExitStep.DisposeHandOff => _instanceServer is { } server ? server.Dispose : null,
+            ExitStep.DisposeHandOff => () =>
+            {
+                _instanceServer?.Dispose();
+                _tabListServer?.Dispose();
+            },
             ExitStep.DisposeTheme => _theme is { } theme ? theme.Dispose : null,
             ExitStep.DisposeDiagnostics => _diagnostics is { } diagnostics ? diagnostics.Dispose : null,
             ExitStep.StopAutosave => _autosave is { } autosave ? autosave.Dispose : null,
@@ -629,7 +640,38 @@ public partial class App : Application
             log.Info(Module, "もう一度確かめます");
         }
         _instanceServer = SingleInstance.Server.Start(HandleOnUiThread, log, names.Pipe);
+        var tabsPipe = TabListServer.PipeNameFor(names.Pipe);
+        _tabListServer = TabListServer.Start(() => SingleInstance.Server.Create(tabsPipe), CollectTabs, log);
         return true;
+    }
+
+    // タブの一覧を集めるのに、画面のスレッドを待つ上限 (頼んだ側は検索の窓を開いたところなので、長く待たせるより「無し」と返す)
+    private static readonly TimeSpan CollectTabsWait = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// 開いているタブの全部 (非表示のペインも含む) を集める。受け口のスレッドから呼ぶ。作業場は画面のスレッドの物なので、写すところだけを画面のスレッドで行う
+    /// (ファイルには触れない)。起動の途中・閉じている途中・時間内に画面が受けられないときは null (何も返さずに閉じる)。
+    /// </summary>
+    private IReadOnlyCollection<TabListRow>? CollectTabs()
+    {
+        if (_closing || !_readyForHandOff)
+        {
+            return null;
+        }
+        var op = Dispatcher.BeginInvoke(new Func<IReadOnlyCollection<TabListRow>?>(() =>
+            _closing || _main is not { } main
+                ? null
+                : (from g in main.Groups
+                   from p in g.AllPanes
+                   from t in p.Tabs
+                   select new TabListRow(t.Title, t.IntendedPath, g.Name, t.Model.LastActivated)).ToList()));
+        if (op.Wait(CollectTabsWait) != DispatcherOperationStatus.Completed)
+        {
+            // まだ走っていなければ取りやめる (あとから無駄に集めない)
+            op.Abort();
+            return null;
+        }
+        return (IReadOnlyCollection<TabListRow>?)op.Result;
     }
 
     // 窓を閉じ始めた (受け口のスレッドからも読む。Task 6 N4: 閉じ始めたら、受け取りを画面に積まずに「処理できない」と返す)
