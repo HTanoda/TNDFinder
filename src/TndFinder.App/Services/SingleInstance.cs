@@ -429,7 +429,8 @@ public sealed class SingleInstance : IDisposable
             return buffer.ToArray();
         }
 
-        private static NamedPipeServerStream Create(string pipeName)
+        /// <summary>今のユーザーだけが開けるパイプを作る (ネットワーク経由は拒否)。タブの一覧を渡す口 (<see cref="TndFinder.Core.Interop.TabListServer"/>) も同じ制限で作る。</summary>
+        internal static NamedPipeServerStream Create(string pipeName)
         {
             var security = new PipeSecurity();
             var user = WindowsIdentity.GetCurrent().User

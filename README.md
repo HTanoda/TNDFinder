@@ -72,7 +72,7 @@ dotnet test TndFinder.sln
 powershell -File installer\build.ps1
 ```
 
-設定ファイルの項目は [docs/settings.md](docs/settings.md) に在ります。
+設定ファイルの項目は [docs/settings.md](docs/settings.md) に在ります。ほかのアプリがタブの一覧を読む口は [docs/tab-list-pipe.md](docs/tab-list-pipe.md) に在ります。
 
 ## Code signing policy
 
